@@ -737,6 +737,13 @@ Describe 'browser-debug Tailscale 地址探测' {
         $sanitized.magicDnsName | Should -BeNullOrEmpty
     }
 
+    It 'HostName 含非法字符时同样回退 MagicDNS 首段' {
+        $fallback = Resolve-BrowserDebugTailscaleAddress -StatusInvoker { '{"Self":{"HostName":"mudssky的MacBook Air","DNSName":"macbook-air.tail9c3f.ts.net.","TailscaleIPs":["100.101.181.78"]}}' }
+        $fallback.ipv4 | Should -Be '100.101.181.78'
+        $fallback.magicDnsName | Should -Be 'macbook-air.tail9c3f.ts.net'
+        $fallback.hostName | Should -Be 'macbook-air'
+    }
+
     It '无 CGNAT IPv4、空输出、垃圾 JSON、invoker 异常与缺少可执行文件均返回空' {
         Resolve-BrowserDebugTailscaleAddress -StatusInvoker { '{"Self":{"TailscaleIPs":["fd7a:115c:a1e0:ab12:4843:cd96:626d:2c9f","100.63.0.1"]}}' } | Should -BeNullOrEmpty
         Resolve-BrowserDebugTailscaleAddress -StatusInvoker { '   ' } | Should -BeNullOrEmpty
@@ -765,7 +772,7 @@ Describe 'browser-debug 启动帮助页' {
         $snapshot.tailscale.hostnameEndpoint | Should -BeNullOrEmpty
         $snapshot.tailscale.aliasEndpoint | Should -BeNullOrEmpty
         $snapshot.tailscale.detected | Should -BeFalse
-        $snapshot.sshLocalForward.sshCommand | Should -Be 'ssh -N -o ExitOnForwardFailure=yes -L 9444:127.0.0.1:9444 <windows-user>@<windows-host>'
+        $snapshot.sshLocalForward.sshCommand | Should -Be 'ssh -N -o ExitOnForwardFailure=yes -L 9444:127.0.0.1:9444 <本机用户>@<本机主机>'
         $snapshot.sshLocalForward.probeUrl | Should -Be 'http://127.0.0.1:9444/json/version'
         $snapshot.sshLocalForward.playwrightCommand | Should -Be 'playwright-cli attach --cdp=http://127.0.0.1:9444'
         $snapshot.sshConfigurations[0].sshCommand | Should -Match '127\.0\.0\.1:9444'
@@ -786,17 +793,32 @@ Describe 'browser-debug 启动帮助页' {
         $snapshot.sshLocalForward.endpoint | Should -Be 'http://127.0.0.1:9444'
     }
 
-    It 'Local 快照不生成通用远程方案且保留已登记 SSH' {
+    It 'Local 快照同样生成通用远程方案并保留已登记 SSH' {
+        Mock Resolve-BrowserDebugTailscaleAddress { $null }
         $profile = [pscustomobject]@{ name = 'demo'; browser = 'edge'; profilePath = 'C:\Profiles\demo'; cdpPort = 9444 }
         $registry = [pscustomobject]@{ sshConfigurations = @([pscustomobject]@{ name = 'remote'; profile = 'demo'; direction = 'local-forward'; target = 'windows-host'; agentPort = 9555; sshConfigPath = $null; verboseLogging = $false }) }
         $snapshot = New-BrowserDebugGuideSnapshot -Profile $profile -StartResult ([pscustomobject]@{ mode = 'local'; listenAddress = '127.0.0.1'; cdpPort = 9444; cdpVersion = $null }) -Registry $registry
         $snapshot.endpoint | Should -Be 'http://127.0.0.1:9444'
-        $snapshot.tailscale | Should -BeNullOrEmpty
-        $snapshot.sshLocalForward | Should -BeNullOrEmpty
+        $snapshot.tailscale.detected | Should -BeFalse
+        $snapshot.tailscale.enableCommand | Should -Be 'tailscale serve --bg --yes --tcp=9444 tcp://127.0.0.1:9444'
+        $snapshot.sshLocalForward.sshCommand | Should -Be 'ssh -N -o ExitOnForwardFailure=yes -L 9444:127.0.0.1:9444 <本机用户>@<本机主机>'
         $snapshot.sshConfigurations.Count | Should -Be 1
         $html = ConvertTo-BrowserDebugGuideHtml -Snapshot $snapshot
-        $html | Should -Not -Match '远程 CDP 直连当前不生效|Tailscale Serve|SSH local forward|tailscale serve'
+        $html | Should -Match '远程 CDP 直连当前不生效|Tailscale Serve|SSH local forward|tailscale serve'
+        $html | Should -Not -Match 'LAN 模式与请求监听地址'
         $html | Should -Match 'SSH configurations|remote'
+    }
+
+    It 'Local 页面渲染检测到的 Tailnet 地址与别名及对应 Agent Prompt' {
+        Mock Resolve-BrowserDebugTailscaleAddress { [pscustomobject]@{ ipv4 = '100.101.181.78'; magicDnsName = 'macbook-air.tail9c3f.ts.net'; hostName = 'macbook-air' } }
+        $snapshot = New-BrowserDebugGuideSnapshot -Profile ([pscustomobject]@{ name = 'demo'; browser = 'chrome'; profilePath = 'C:\Profiles\demo'; cdpPort = 21229 }) -StartResult ([pscustomobject]@{ mode = 'local'; listenAddress = '127.0.0.1'; cdpPort = 21229; cdpVersion = $null }) -Registry ([pscustomobject]@{ sshConfigurations = @() })
+        $snapshot.tailscale.detected | Should -BeTrue
+        $snapshot.tailscale.endpoint | Should -Be 'http://100.101.181.78:21229'
+        $html = ConvertTo-BrowserDebugGuideHtml -Snapshot $snapshot
+        $html | Should -Match 'data-copy="http://100\.101\.181\.78:21229"'
+        $html | Should -Match 'data-copy="http://macbook-air:21229"'
+        $html | Should -Match 'data-copy="http://macbook-air\.tail9c3f\.ts\.net:21229"'
+        $html | Should -Match 'Tailscale Serve Agent Prompt|SSH local forward Agent Prompt'
     }
 
     It '编码全部动态内容并保留复制控件且排除敏感快照字段' {
@@ -825,6 +847,7 @@ Describe 'browser-debug 启动帮助页' {
     }
 
     It '从模块目录读取外部模板且不依赖当前工作目录' {
+        Mock Resolve-BrowserDebugTailscaleAddress { $null }
         $snapshot = New-BrowserDebugGuideSnapshot -Profile ([pscustomobject]@{ name = 'demo'; browser = 'edge'; profilePath = 'C:\Profiles\demo'; cdpPort = 9444 }) -StartResult ([pscustomobject]@{ mode = 'local'; listenAddress = '127.0.0.1'; cdpPort = 9444; cdpVersion = $null }) -Registry ([pscustomobject]@{ sshConfigurations = @() })
         Push-Location $TestDrive
         try { $html = ConvertTo-BrowserDebugGuideHtml -Snapshot $snapshot }
@@ -888,6 +911,7 @@ Describe 'browser-debug 启动帮助页' {
     }
 
     It '将模板渲染结果原子写入 registry 同级 guides 目录' {
+        Mock Resolve-BrowserDebugTailscaleAddress { $null }
         $registryPath = Join-Path $TestDrive 'state/registry.json'
         New-Item -ItemType Directory -Path (Split-Path -Parent $registryPath) -Force | Out-Null
         $snapshot = New-BrowserDebugGuideSnapshot -Profile ([pscustomobject]@{ name = 'demo'; browser = 'edge'; profilePath = 'C:\Profiles\demo'; cdpPort = 9444 }) -StartResult ([pscustomobject]@{ mode = 'local'; listenAddress = '127.0.0.1'; cdpPort = 9444; cdpVersion = $null }) -Registry ([pscustomobject]@{ sshConfigurations = @() })
@@ -1108,20 +1132,25 @@ Describe 'browser-debug Unix 进程解析' {
 
 Describe 'browser-debug Unix 快捷方式' -Skip:($script:BrowserDebugPlatform -eq 'windows') {
     It '首个 env 候选不可执行时继续使用后续可用候选' {
+        # 同一会话内改 PATH 后 Get-Command 的应用发现缓存不可靠，
+        # 因此用返回探测哨兵的假 pwsh 自造可运行候选，不依赖真实 pwsh 安装布局。
         $badEnvDirectory = Join-Path $TestDrive 'bad-env'
         $badEnvPath = Join-Path $badEnvDirectory 'env'
-        $realEnvPath = '/usr/bin/env'
-        $realPwshDirectory = Split-Path -Parent (Get-Process -Id $PID).Path
+        $goodPwshDirectory = Join-Path $TestDrive 'good-pwsh'
+        $goodPwshPath = Join-Path $goodPwshDirectory 'pwsh'
         $savedPath = $env:PATH
         New-Item -ItemType Directory -Path $badEnvDirectory -Force | Out-Null
         Set-Content -LiteralPath $badEnvPath -Value 'not executable' -Encoding ascii
+        New-Item -ItemType Directory -Path $goodPwshDirectory -Force | Out-Null
+        Set-Content -LiteralPath $goodPwshPath -Value "#!/bin/sh`necho BROWSER_DEBUG_PWSH_PROBE_OK`n" -Encoding utf8NoBOM
+        & chmod +x $goodPwshPath
 
         try {
-            $env:PATH = @($badEnvDirectory, (Split-Path -Parent $realEnvPath), $realPwshDirectory) -join [System.IO.Path]::PathSeparator
+            $env:PATH = @($badEnvDirectory, '/usr/bin', $goodPwshDirectory) -join [System.IO.Path]::PathSeparator
             $envCandidates = @(Get-Command env -CommandType Application -All -ErrorAction Stop)
             $envCandidates[0].Source | Should -Be $badEnvPath
 
-            Get-BrowserDebugRunnablePwshPath | Should -Not -BeNullOrEmpty
+            Get-BrowserDebugRunnablePwshPath | Should -Be $goodPwshPath
         }
         finally {
             $env:PATH = $savedPath

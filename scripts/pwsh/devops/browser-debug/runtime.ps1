@@ -1328,8 +1328,9 @@ function Resolve-BrowserDebugTailscaleAddress {
         $hostName = $null
         $hostNameProperty = $self.PSObject.Properties['HostName']
         if ($hostNameProperty) { $hostName = ([string]$hostNameProperty.Value).Trim() }
-        if (-not $hostName -and $magicDnsName) { $hostName = $magicDnsName.Split('.')[0] }
         if ($hostName -and $hostName -notmatch '^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$') { $hostName = $null }
+        # 原始 HostName 缺失或含非法字符（如中文设备名）时，一律回退 MagicDNS 域名首段。
+        if (-not $hostName -and $magicDnsName) { $hostName = $magicDnsName.Split('.')[0] }
         return [pscustomobject]@{
             ipv4         = $ipv4
             magicDnsName = $magicDnsName
@@ -1372,32 +1373,30 @@ function New-BrowserDebugGuideSnapshot {
     )
     $cdpBrowser = if ($StartResult.cdpVersion -and $StartResult.cdpVersion.PSObject.Properties['Browser']) { [string]$StartResult.cdpVersion.Browser } else { $null }
     $localPrompt = "请连接现有浏览器，不要创建新的浏览器实例。先确认 $endpoint/json/version 可访问，然后执行 ``playwright-cli attach --cdp=$endpoint``。"
-    $tailscale = $null
-    $sshLocalForward = $null
-    if ([string]$StartResult.mode -eq 'lan') {
-        $tailscaleAddress = Resolve-BrowserDebugTailscaleAddress
-        $tailscaleHost = if ($tailscaleAddress) { $tailscaleAddress.ipv4 } else { '<本机 MagicDNS 或 Tailscale IP>' }
-        $tailscaleEndpoint = "http://${tailscaleHost}:$actualPort"
-        $tailscale = [pscustomobject]@{
-            enableCommand     = "tailscale serve --bg --yes --tcp=$actualPort tcp://127.0.0.1:$actualPort"
-            statusCommand     = 'tailscale serve status'
-            disableCommand    = "tailscale serve --tcp=$actualPort off"
-            endpoint          = $tailscaleEndpoint
-            hostnameEndpoint  = if ($tailscaleAddress -and $tailscaleAddress.hostName) { "http://$($tailscaleAddress.hostName):$actualPort" } else { $null }
-            aliasEndpoint     = if ($tailscaleAddress -and $tailscaleAddress.magicDnsName) { "http://$($tailscaleAddress.magicDnsName):$actualPort" } else { $null }
-            detected          = [bool]$tailscaleAddress
-            probeUrl          = "$tailscaleEndpoint/json/version"
-            playwrightCommand = "playwright-cli attach --cdp=$tailscaleEndpoint"
-            agentPrompt       = "请通过 Tailnet 连接现有浏览器，不要创建新的浏览器实例。先确认 $tailscaleEndpoint/json/version 可访问，然后执行 ``playwright-cli attach --cdp=$tailscaleEndpoint``；访问权限受 Tailscale ACL/Grants 控制。"
-        }
-        $sshCommand = "ssh -N -o ExitOnForwardFailure=yes -L ${actualPort}:127.0.0.1:$actualPort <windows-user>@<windows-host>"
-        $sshLocalForward = [pscustomobject]@{
-            sshCommand        = $sshCommand
-            endpoint          = $endpoint
-            probeUrl          = "$endpoint/json/version"
-            playwrightCommand = "playwright-cli attach --cdp=$endpoint"
-            agentPrompt       = "请在远端设备执行 ``$sshCommand``，然后连接现有浏览器，不要创建新的浏览器实例。先确认 $endpoint/json/version 可访问，再执行 ``playwright-cli attach --cdp=$endpoint``。"
-        }
+    # Chrome/Edge 在三平台都只把 CDP 绑定到回环，远程设备必须经 Tailscale Serve 或 ssh -L 接入，
+    # 因此远程方案快照不区分 local/lan，Local 页面同样渲染 Tailnet 地址。
+    $tailscaleAddress = Resolve-BrowserDebugTailscaleAddress
+    $tailscaleHost = if ($tailscaleAddress) { $tailscaleAddress.ipv4 } else { '<本机 MagicDNS 或 Tailscale IP>' }
+    $tailscaleEndpoint = "http://${tailscaleHost}:$actualPort"
+    $tailscale = [pscustomobject]@{
+        enableCommand     = "tailscale serve --bg --yes --tcp=$actualPort tcp://127.0.0.1:$actualPort"
+        statusCommand     = 'tailscale serve status'
+        disableCommand    = "tailscale serve --tcp=$actualPort off"
+        endpoint          = $tailscaleEndpoint
+        hostnameEndpoint  = if ($tailscaleAddress -and $tailscaleAddress.hostName) { "http://$($tailscaleAddress.hostName):$actualPort" } else { $null }
+        aliasEndpoint     = if ($tailscaleAddress -and $tailscaleAddress.magicDnsName) { "http://$($tailscaleAddress.magicDnsName):$actualPort" } else { $null }
+        detected          = [bool]$tailscaleAddress
+        probeUrl          = "$tailscaleEndpoint/json/version"
+        playwrightCommand = "playwright-cli attach --cdp=$tailscaleEndpoint"
+        agentPrompt       = "请通过 Tailnet 连接现有浏览器，不要创建新的浏览器实例。先确认 $tailscaleEndpoint/json/version 可访问，然后执行 ``playwright-cli attach --cdp=$tailscaleEndpoint``；访问权限受 Tailscale ACL/Grants 控制。"
+    }
+    $sshCommand = "ssh -N -o ExitOnForwardFailure=yes -L ${actualPort}:127.0.0.1:$actualPort <本机用户>@<本机主机>"
+    $sshLocalForward = [pscustomobject]@{
+        sshCommand        = $sshCommand
+        endpoint          = $endpoint
+        probeUrl          = "$endpoint/json/version"
+        playwrightCommand = "playwright-cli attach --cdp=$endpoint"
+        agentPrompt       = "请在远端设备执行 ``$sshCommand``，然后连接现有浏览器，不要创建新的浏览器实例。先确认 $endpoint/json/version 可访问，再执行 ``playwright-cli attach --cdp=$endpoint``。"
     }
     return [pscustomobject]@{
         generatedAt        = (Get-Date).ToString('o')
@@ -1460,7 +1459,11 @@ function ConvertTo-BrowserDebugGuideHtml {
     }
     $promptRows = [System.Collections.Generic.List[string]]::new()
     $promptRows.Add((& $copyField '本机 Agent Prompt' ([string]$Snapshot.agentPrompt) 'prompt'))
-    if ([string]$Snapshot.mode -eq 'lan') {
+    # 旧快照对象可能没有远程方案字段（StrictMode 下禁止直接访问不存在属性），统一走存在性探测。
+    $tailscaleProperty = $Snapshot.PSObject.Properties['tailscale']
+    $sshForwardProperty = $Snapshot.PSObject.Properties['sshLocalForward']
+    $hasRemotePlans = $tailscaleProperty -and $null -ne $tailscaleProperty.Value -and $sshForwardProperty -and $null -ne $sshForwardProperty.Value
+    if ($hasRemotePlans) {
         $promptRows.Add((& $copyField 'Tailscale Serve Agent Prompt' ([string]$Snapshot.tailscale.agentPrompt) 'prompt'))
         $promptRows.Add((& $copyField 'SSH local forward Agent Prompt' ([string]$Snapshot.sshLocalForward.agentPrompt) 'prompt'))
     }
@@ -1470,7 +1473,7 @@ function ConvertTo-BrowserDebugGuideHtml {
     $localSection = "<section class=`"tool-panel quick-connect`"><div class=`"panel-heading`"><div><span class=`"section-kicker`">快速连接</span><h2>本机 CDP</h2></div><span class=`"semantic-tag tag-connect`">Ready</span></div>$(& $copyField 'CDP endpoint' ([string]$Snapshot.endpoint) 'connect')$(& $copyField '探测地址' ([string]$Snapshot.probeUrl))$(& $copyField 'Playwright attach' ([string]$Snapshot.playwrightCommand))</section>"
     $metadataSection = "<aside class=`"tool-panel metadata-panel`"><div class=`"panel-heading`"><div><span class=`"section-kicker`">运行上下文</span><h2>Profile metadata</h2></div></div><dl class=`"metadata-grid`"><div class=`"meta-row`"><dt class=`"meta-label`">Profile 路径</dt><dd class=`"meta-value`">$(& $encode $Snapshot.profilePath)</dd></div><div class=`"meta-row`"><dt class=`"meta-label`">浏览器</dt><dd class=`"meta-value`">$(& $encode $Snapshot.browser)</dd></div><div class=`"meta-row`"><dt class=`"meta-label`">请求监听地址</dt><dd class=`"meta-value`">$(& $encode $Snapshot.listenAddress)</dd></div><div class=`"meta-row`"><dt class=`"meta-label`">请求模式</dt><dd class=`"meta-value`">$(& $encode $Snapshot.mode)</dd></div></dl></aside>"
     $remoteGuidance = ''
-    if ([string]$Snapshot.mode -eq 'lan') {
+    if ($hasRemotePlans) {
         $tailscaleDetectedProperty = $Snapshot.tailscale.PSObject.Properties['detected']
         $tailscaleDetected = $tailscaleDetectedProperty -and [bool]$tailscaleDetectedProperty.Value
         $tailscaleAliasFields = ''
@@ -1482,7 +1485,8 @@ function ConvertTo-BrowserDebugGuideHtml {
         }
         $lanNote = '只在 Tailnet 内提供访问，权限仍受 Tailscale ACL/Grants 控制；关闭示例只关闭当前 CDP TCP 端口。'
         if (-not $tailscaleDetected) { $lanNote += '未在本机检测到可用的 Tailscale（未安装或未登录），endpoint 为占位符，请自行替换。' }
-        $remoteGuidance = "<aside class=`"risk-notice unavailable`" role=`"note`"><div class=`"risk-icon`" aria-hidden=`"true`">!</div><div><strong>远程 CDP 直连当前不生效</strong><p>当前 Windows Chrome/Edge 实际只监听 127.0.0.1；LAN 模式与请求监听地址不代表存在真实 LAN listener。请选择 Tailscale Serve 或 ssh -L。</p></div></aside><div class=`"scenario-stack`"><section class=`"scenario-section lan-section`"><div class=`"section-heading`"><div><span class=`"section-kicker`">推荐 · 多设备共享</span><h2>Tailscale Serve</h2></div><span class=`"semantic-tag tag-lan`">Tailnet</span></div><p class=`"connection-note`">$lanNote</p>$(& $copyField '启用 TCP forwarder' ([string]$Snapshot.tailscale.enableCommand) 'ssh')$(& $copyField '查看 Serve 状态' ([string]$Snapshot.tailscale.statusCommand))$(& $copyField '关闭当前 CDP 端口' ([string]$Snapshot.tailscale.disableCommand))$(& $copyField 'Tailnet endpoint' ([string]$Snapshot.tailscale.endpoint) 'connect')$tailscaleAliasFields$(& $copyField '探测地址' ([string]$Snapshot.tailscale.probeUrl))$(& $copyField 'Playwright attach' ([string]$Snapshot.tailscale.playwrightCommand))</section><section class=`"scenario-section ssh-section`"><div class=`"section-heading`"><div><span class=`"section-kicker`">单设备 · 临时连接</span><h2>SSH local forward</h2></div><span class=`"semantic-tag tag-ssh`">远端执行</span></div>$(& $copyField 'ssh -L 命令' ([string]$Snapshot.sshLocalForward.sshCommand) 'ssh')$(& $copyField '远端本地 endpoint' ([string]$Snapshot.sshLocalForward.endpoint) 'connect')$(& $copyField '探测地址' ([string]$Snapshot.sshLocalForward.probeUrl))$(& $copyField 'Playwright attach' ([string]$Snapshot.sshLocalForward.playwrightCommand))</section></div>"
+        $directNotice = if ([string]$Snapshot.mode -eq 'lan') { '当前 Windows Chrome/Edge 实际只监听 127.0.0.1；LAN 模式与请求监听地址不代表存在真实 LAN listener。请选择 Tailscale Serve 或 ssh -L。' } else { '当前 Chrome/Edge 的 CDP 实际只监听 127.0.0.1，其他设备无法直接访问本机端口。请选择 Tailscale Serve 或 ssh -L。' }
+        $remoteGuidance = "<aside class=`"risk-notice unavailable`" role=`"note`"><div class=`"risk-icon`" aria-hidden=`"true`">!</div><div><strong>远程 CDP 直连当前不生效</strong><p>$directNotice</p></div></aside><div class=`"scenario-stack`"><section class=`"scenario-section lan-section`"><div class=`"section-heading`"><div><span class=`"section-kicker`">推荐 · 多设备共享</span><h2>Tailscale Serve</h2></div><span class=`"semantic-tag tag-lan`">Tailnet</span></div><p class=`"connection-note`">$lanNote</p>$(& $copyField '启用 TCP forwarder' ([string]$Snapshot.tailscale.enableCommand) 'ssh')$(& $copyField '查看 Serve 状态' ([string]$Snapshot.tailscale.statusCommand))$(& $copyField '关闭当前 CDP 端口' ([string]$Snapshot.tailscale.disableCommand))$(& $copyField 'Tailnet endpoint' ([string]$Snapshot.tailscale.endpoint) 'connect')$tailscaleAliasFields$(& $copyField '探测地址' ([string]$Snapshot.tailscale.probeUrl))$(& $copyField 'Playwright attach' ([string]$Snapshot.tailscale.playwrightCommand))</section><section class=`"scenario-section ssh-section`"><div class=`"section-heading`"><div><span class=`"section-kicker`">单设备 · 临时连接</span><h2>SSH local forward</h2></div><span class=`"semantic-tag tag-ssh`">远端执行</span></div>$(& $copyField 'ssh -L 命令' ([string]$Snapshot.sshLocalForward.sshCommand) 'ssh')$(& $copyField '远端本地 endpoint' ([string]$Snapshot.sshLocalForward.endpoint) 'connect')$(& $copyField '探测地址' ([string]$Snapshot.sshLocalForward.probeUrl))$(& $copyField 'Playwright attach' ([string]$Snapshot.sshLocalForward.playwrightCommand))</section></div>"
     }
     $registeredSshSection = if ($sshRows.Count -gt 0) { "<section class=`"scenario-section registered-ssh-section`"><div class=`"section-heading`"><div><span class=`"section-kicker`">已登记高级配置</span><h2>SSH configurations</h2></div><span class=`"section-count`">$($sshRows.Count) 个配置</span></div><div class=`"connection-list`">$($sshRows -join [Environment]::NewLine)</div></section>" } else { '' }
     $agentSection = "<section class=`"scenario-section agent-section`"><div class=`"section-heading`"><div><span class=`"section-kicker`">Agent 交接</span><h2>Agent Prompts</h2></div></div><div class=`"connection-list`">$($promptRows -join [Environment]::NewLine)</div></section>"
