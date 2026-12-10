@@ -166,12 +166,21 @@ Describe 'WSL SSH 宿主与客体入口合同' {
         (Get-Content -LiteralPath $script:RuntimePath -Raw) | Should -Match 'WSL keepalive process exited'
     }
 
-    It 'runtime relay 使用每轮解析的 WSL IPv4 连接 guest sshd' {
+    It 'runtime relay 每轮解析可达的 WSL IPv4 并排除 APIPA 地址' {
         $content = Get-Content -LiteralPath $script:RuntimePath -Raw
 
-        $content | Should -Match '\$client\.Connect\(\$wslIPv4, \[int\]\$config\.guestPort\)'
+        $content | Should -Match 'Resolve-WslSshGuestIPv4'
+        $content | Should -Match '\$probe\.Connect\(\$candidate, \$GuestPort\)'
+        $content | Should -Match '169\\\.254'
         $content | Should -Match '\[WslSshTcpRelay\]::Run\(.+\$wslIPv4, \[int\]\$config\.guestPort'
-        $content | Should -Not -Match '\$client\.Connect\(''127\.0\.0\.1'''
         $content | Should -Not -Match '\[WslSshTcpRelay\]::Run\(.+''127\.0\.0\.1'''
+    }
+
+    It 'relay 目标连续不可达时标记重建并重新解析 guest IPv4' {
+        $content = Get-Content -LiteralPath $script:RuntimePath -Raw
+
+        $content | Should -Match 'targetUnhealthy'
+        $content | Should -Match 'Interlocked\.Increment\(ref targetFailures\)'
+        $content | Should -Match 're-resolving guest IPv4'
     }
 }
