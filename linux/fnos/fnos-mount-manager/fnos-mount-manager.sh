@@ -1113,6 +1113,7 @@ FNOS_MOUNT_MANAGER_SERVICE_LOADED=1
 
 # 渲染开机后 reconcile 的 oneshot service，保持启动顺序和入口路径可读。
 # 参数：1=要执行的管理器脚本绝对路径。
+# 限流窗口覆盖 21 次单次超时及 20 次重试间隔，避免慢盘导致计数提前重置。
 fm_render_reconcile_service_unit() {
   local entry_path="$1"
 
@@ -1122,11 +1123,15 @@ Description=FNOS mount manager reconcile after boot
 After=local-fs.target trim_main.service
 Wants=local-fs.target
 ConditionPathExists=${entry_path}
+StartLimitIntervalSec=2h
+StartLimitBurst=21
 
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/env bash "${entry_path}" reconcile
 TimeoutStartSec=180
+Restart=on-failure
+RestartSec=30s
 
 [Install]
 WantedBy=multi-user.target

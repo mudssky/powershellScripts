@@ -95,3 +95,14 @@ bash linux/fnos/fnos-mount-manager/fnos-mount-manager.sh remount
 - `tmpfiles` 规则不要移除。`/etc/tmpfiles.d/fnos-mount-manager.conf` 仍负责确保业务名挂载点目录存在，它和 `reconcile` service 不是重复关系。
 - 若机器上仍有旧的 `force-remount-disks.service`，应移除或停用；`install-reconcile-service` 在检测到它仍指向旧脚本时会自动停用。
 - 当业务名路径已经稳定后，Samba 或其他共享配置应优先把 `path` 指向业务名路径，而不是 FNOS 自动生成的型号路径。
+
+### 开机失败重试
+
+重新执行 `install-reconcile-service` 更新已有 unit。systemd 在 reconcile 失败后等待 30 秒再试，成功即退出，不安装定时器。首次启动加最多 20 次重试，等待时间合计 10 分钟，另加各次执行耗时。成功后显示 `inactive (dead)` 属正常现象。
+
+启动限流窗口为 2 小时（覆盖 21 次各 180 秒的超时和重试等待），手动启动也计入次数。达到上限后不会定期唤醒。若此后才接入磁盘，或成功后重新插盘，可手动执行：
+
+```bash
+sudo systemctl reset-failed fnos-mount-manager-reconcile.service
+sudo systemctl start fnos-mount-manager-reconcile.service
+```

@@ -69,7 +69,12 @@ describe('fnos mount manager service install', () => {
     )
 
     expect(result.exitCode).toBe(0)
-    expect(fs.readFileSync(unitPath, 'utf8')).toContain(
+    const unit = fs.readFileSync(unitPath, 'utf8')
+    expect(unit).toContain('Restart=on-failure')
+    expect(unit).toContain('RestartSec=30s')
+    expect(unit).toContain('StartLimitIntervalSec=2h')
+    expect(unit).toContain('StartLimitBurst=21')
+    expect(unit).toContain(
       `ExecStart=/usr/bin/env bash "${workspace.sourceEntry}" reconcile`,
     )
     expect(fs.readFileSync(`${workspace.root}/systemctl.log`, 'utf8')).toContain(
