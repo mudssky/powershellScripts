@@ -990,6 +990,78 @@
         "kind": "note",
         "text": "相关能力已迁往其他仓库；本规范仅供历史参考"
       }
+    },
+    {
+      "id": "batch-15-docs-nix-devshell-md",
+      "batch": 15,
+      "source": "docs/nix-devshell.md",
+      "archive": "archive/docs/nix-devshell.md",
+      "reason": "Nix devshell 与换源 adapter 占磁盘且已退出当前工具链，改由 mise 管理",
+      "replacement": {
+        "kind": "path",
+        "target": "mise.toml",
+        "text": "使用根 mise.toml 统一管理运行时与工程 CLI"
+      }
+    },
+    {
+      "id": "batch-15-flake-lock",
+      "batch": 15,
+      "source": "flake.lock",
+      "archive": "archive/flake.lock",
+      "reason": "Nix devshell 与换源 adapter 占磁盘且已退出当前工具链，改由 mise 管理",
+      "replacement": {
+        "kind": "path",
+        "target": "mise.toml",
+        "text": "使用根 mise.toml 统一管理运行时与工程 CLI"
+      }
+    },
+    {
+      "id": "batch-15-flake-nix",
+      "batch": 15,
+      "source": "flake.nix",
+      "archive": "archive/flake.nix",
+      "reason": "Nix devshell 与换源 adapter 占磁盘且已退出当前工具链，改由 mise 管理",
+      "replacement": {
+        "kind": "path",
+        "target": "mise.toml",
+        "text": "使用根 mise.toml 统一管理运行时与工程 CLI"
+      }
+    },
+    {
+      "id": "batch-15-nix",
+      "batch": 15,
+      "source": "nix",
+      "archive": "archive/nix",
+      "reason": "Nix devshell 与换源 adapter 占磁盘且已退出当前工具链，改由 mise 管理",
+      "replacement": {
+        "kind": "path",
+        "target": "mise.toml",
+        "text": "使用根 mise.toml 统一管理运行时与工程 CLI"
+      }
+    },
+    {
+      "id": "batch-15-scripts-pwsh-misc-package-sources-adapters-nixadapter-psm1",
+      "batch": 15,
+      "source": "scripts/pwsh/misc/package-sources/adapters/NixAdapter.psm1",
+      "archive": "archive/scripts/pwsh/misc/package-sources/adapters/NixAdapter.psm1",
+      "reason": "Nix devshell 与换源 adapter 占磁盘且已退出当前工具链，改由 mise 管理",
+      "replacement": {
+        "kind": "path",
+        "target": "mise.toml",
+        "text": "使用根 mise.toml 统一管理运行时与工程 CLI"
+      }
+    },
+    {
+      "id": "batch-15-tests-nixadapter-tests-ps1",
+      "batch": 15,
+      "source": "tests/NixAdapter.Tests.ps1",
+      "archive": "archive/tests/NixAdapter.Tests.ps1",
+      "reason": "Nix devshell 与换源 adapter 占磁盘且已退出当前工具链，改由 mise 管理",
+      "replacement": {
+        "kind": "path",
+        "target": "mise.toml",
+        "text": "使用根 mise.toml 统一管理运行时与工程 CLI"
+      }
     }
   ]
 }

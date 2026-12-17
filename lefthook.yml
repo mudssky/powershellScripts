@@ -1,0 +1,57 @@
+# Lefthook 本地提交钩子配置（替代 Husky + lint-staged）
+# 安装方式：全局安装 lefthook（或通过 mise.toml 管理）后在仓库根执行 `lefthook install`。
+# 策略：机械格式化自动修复 + stage_fixed；密钥扫描覆盖全部暂存区（含 archive/）且只读阻断。
+
+pre-commit:
+  parallel: true
+  skip:
+    - merge
+    - rebase
+  commands:
+    pwsh:
+      glob: "*.{ps1,psm1,psd1}"
+      exclude:
+        - "archive/**"
+        - "bin/**"
+      run: pwsh -NoProfile -File ./scripts/pwsh/devops/Format-PowerShellCode.ps1 {staged_files}
+      stage_fixed: true
+    biome:
+      glob: "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,css,html,json,jsonc}"
+      exclude:
+        - "archive/**"
+        - "node_modules/**"
+        - ".trellis/**"
+        - ".agents/skills/fern-flow/**"
+      run: pnpm exec biome check --write --no-errors-on-unmatched {staged_files}
+      stage_fixed: true
+    markdown:
+      glob: "*.md"
+      exclude:
+        - "archive/**"
+        - "node_modules/**"
+        - ".trellis/**"
+        - ".agents/skills/fern-flow/**"
+      run: pnpm exec rumdl check --fix {staged_files}
+      stage_fixed: true
+    python:
+      glob: "*.py"
+      exclude:
+        - "archive/**"
+        - ".agents/skills/fern-flow/**"
+      run: uvx ruff check --fix {staged_files} && uvx ruff format {staged_files}
+      stage_fixed: true
+    lua:
+      glob: "*.lua"
+      exclude:
+        - "archive/**"
+      run: stylua {staged_files}
+      stage_fixed: true
+    ipynb:
+      glob: "*.ipynb"
+      exclude:
+        - "archive/**"
+      run: nbstripout {staged_files}
+      stage_fixed: true
+    # 安全扫描仍覆盖 archive；冷归档只退出格式化和 lint，不绕过 secret 检查。
+    secrets:
+      run: betterleaks git --pre-commit --staged --redact -v

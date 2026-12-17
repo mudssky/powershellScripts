@@ -100,6 +100,6 @@ pwsh ./install.ps1 -installApp
 - **可跳过**: 是
 - **说明**: 安装 Pester 等 PowerShell 模块
 
-## 可选：Nix 开发环境
+## 工具链管理（mise）
 
-仓库提供可选 `nix develop` 工具链（不接入 Core/Full）。见 [nix-devshell.md](./nix-devshell.md)。
+仓库根目录提供 [`mise.toml`](../mise.toml) 统一锁定 Node / pnpm / Lefthook / rumdl / betterleaks / uv 等开发工具链版本，进入仓库后运行 `mise install` 与 `lefthook install` 即可完成本地开发与提交钩子准备。原 Nix 开发环境已归档至 `archive/docs/nix-devshell.md`。

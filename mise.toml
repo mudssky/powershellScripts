@@ -1,0 +1,13 @@
+# mise 统一版本管理基线（替代分散的 nvm / fnm / g 与已归档的 Nix devshell）
+# 用法：进入仓库运行 `mise install` 对齐运行时与工程 CLI；再运行 `lefthook install` 激活本地提交钩子。
+# 说明：PowerShell (pwsh) 与平台专属工具（如 stylua）由系统包管理器或宿主环境提供。
+
+[tools]
+node = "24"
+pnpm = "12"
+lefthook = "latest"
+rumdl = "latest"
+betterleaks = "latest"
+uv = "latest"
+# 仅在构建或调试 projects/clis/pwshfmt-rs 时按需启用：
+# rust = "stable"
