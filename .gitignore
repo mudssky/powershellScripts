@@ -45,5 +45,6 @@ bin/
 # 第三方工具生成的规则文件
 .lingma/rules/project_rules.md
 .agent/rules
+/.agents/.fern-flow.backup-*
 
 # Hermes Agent 的 HERMES_HOME 位于数据盘，仓库内只保留兼容旧路径的符号链接。
