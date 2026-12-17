@@ -1062,6 +1062,259 @@
         "target": "mise.toml",
         "text": "使用根 mise.toml 统一管理运行时与工程 CLI"
       }
+    },
+    {
+      "id": "batch-16-codegraph",
+      "batch": 16,
+      "source": ".codegraph",
+      "archive": "archive/.codegraph",
+      "reason": "废弃工具与旧版 Agent 残留隐藏目录，无活动引用",
+      "replacement": {
+        "kind": "note",
+        "text": "已迁至 FernFlow 或不再使用，仅供历史参考"
+      }
+    },
+    {
+      "id": "batch-16-zcode",
+      "batch": 16,
+      "source": ".zcode",
+      "archive": "archive/.zcode",
+      "reason": "废弃工具与旧版 Agent 残留隐藏目录，无活动引用",
+      "replacement": {
+        "kind": "note",
+        "text": "已迁至 FernFlow 或不再使用，仅供历史参考"
+      }
+    },
+    {
+      "id": "batch-16-config-caddyfile",
+      "batch": 16,
+      "source": "config/caddyfile",
+      "archive": "archive/config/caddyfile",
+      "reason": "长期未更新且无活动引用的历史软件/工具配置",
+      "replacement": {
+        "kind": "note",
+        "text": "已停止维护或迁往他处，仅供历史参考"
+      }
+    },
+    {
+      "id": "batch-16-config-clash",
+      "batch": 16,
+      "source": "config/clash",
+      "archive": "archive/config/clash",
+      "reason": "长期未更新且无活动引用的历史软件/工具配置",
+      "replacement": {
+        "kind": "note",
+        "text": "已停止维护或迁往他处，仅供历史参考"
+      }
+    },
+    {
+      "id": "batch-16-config-danmaku",
+      "batch": 16,
+      "source": "config/danmaku",
+      "archive": "archive/config/danmaku",
+      "reason": "长期未更新且无活动引用的历史软件/工具配置",
+      "replacement": {
+        "kind": "note",
+        "text": "已停止维护或迁往他处，仅供历史参考"
+      }
+    },
+    {
+      "id": "batch-16-config-downloader",
+      "batch": 16,
+      "source": "config/downloader",
+      "archive": "archive/config/downloader",
+      "reason": "长期未更新且无活动引用的历史软件/工具配置",
+      "replacement": {
+        "kind": "note",
+        "text": "已停止维护或迁往他处，仅供历史参考"
+      }
+    },
+    {
+      "id": "batch-16-config-frontend-editorconfig",
+      "batch": 16,
+      "source": "config/frontend/.editorconfig",
+      "archive": "archive/config/frontend/.editorconfig",
+      "reason": "前端公共模板与 Biome/VS Code 约定已统一由 project-standards skill 维护（含 Tailwind v4、i18n-ally 与 Biome Next.js domain 规则）",
+      "replacement": {
+        "kind": "note",
+        "text": "使用 project-standards skill 的 assets/templates 与 references/frontend-tooling.md"
+      }
+    },
+    {
+      "id": "batch-16-config-frontend-gitattributes",
+      "batch": 16,
+      "source": "config/frontend/.gitattributes",
+      "archive": "archive/config/frontend/.gitattributes",
+      "reason": "前端公共模板与 Biome/VS Code 约定已统一由 project-standards skill 维护（含 Tailwind v4、i18n-ally 与 Biome Next.js domain 规则）",
+      "replacement": {
+        "kind": "note",
+        "text": "使用 project-standards skill 的 assets/templates 与 references/frontend-tooling.md"
+      }
+    },
+    {
+      "id": "batch-16-config-frontend-prettierrc-cjs",
+      "batch": 16,
+      "source": "config/frontend/.prettierrc.cjs",
+      "archive": "archive/config/frontend/.prettierrc.cjs",
+      "reason": "前端公共模板与 Biome/VS Code 约定已统一由 project-standards skill 维护（含 Tailwind v4、i18n-ally 与 Biome Next.js domain 规则）",
+      "replacement": {
+        "kind": "note",
+        "text": "使用 project-standards skill 的 assets/templates 与 references/frontend-tooling.md"
+      }
+    },
+    {
+      "id": "batch-16-config-frontend-rumdl-toml",
+      "batch": 16,
+      "source": "config/frontend/.rumdl.toml",
+      "archive": "archive/config/frontend/.rumdl.toml",
+      "reason": "前端公共模板与 Biome/VS Code 约定已统一由 project-standards skill 维护（含 Tailwind v4、i18n-ally 与 Biome Next.js domain 规则）",
+      "replacement": {
+        "kind": "note",
+        "text": "使用 project-standards skill 的 assets/templates 与 references/frontend-tooling.md"
+      }
+    },
+    {
+      "id": "batch-16-config-frontend-vscode",
+      "batch": 16,
+      "source": "config/frontend/.vscode",
+      "archive": "archive/config/frontend/.vscode",
+      "reason": "前端公共模板与 Biome/VS Code 约定已统一由 project-standards skill 维护（含 Tailwind v4、i18n-ally 与 Biome Next.js domain 规则）",
+      "replacement": {
+        "kind": "note",
+        "text": "使用 project-standards skill 的 assets/templates 与 references/frontend-tooling.md"
+      }
+    },
+    {
+      "id": "batch-16-config-frontend-biome-next-json",
+      "batch": 16,
+      "source": "config/frontend/biome.next.json",
+      "archive": "archive/config/frontend/biome.next.json",
+      "reason": "前端公共模板与 Biome/VS Code 约定已统一由 project-standards skill 维护（含 Tailwind v4、i18n-ally 与 Biome Next.js domain 规则）",
+      "replacement": {
+        "kind": "note",
+        "text": "使用 project-standards skill 的 assets/templates 与 references/frontend-tooling.md"
+      }
+    },
+    {
+      "id": "batch-16-config-frontend-cspell-json",
+      "batch": 16,
+      "source": "config/frontend/cspell.json",
+      "archive": "archive/config/frontend/cspell.json",
+      "reason": "前端公共模板与 Biome/VS Code 约定已统一由 project-standards skill 维护（含 Tailwind v4、i18n-ally 与 Biome Next.js domain 规则）",
+      "replacement": {
+        "kind": "note",
+        "text": "使用 project-standards skill 的 assets/templates 与 references/frontend-tooling.md"
+      }
+    },
+    {
+      "id": "batch-16-config-gemini-cli",
+      "batch": 16,
+      "source": "config/gemini-cli",
+      "archive": "archive/config/gemini-cli",
+      "reason": "长期未更新且无活动引用的历史软件/工具配置",
+      "replacement": {
+        "kind": "note",
+        "text": "已停止维护或迁往他处，仅供历史参考"
+      }
+    },
+    {
+      "id": "batch-16-config-hosts",
+      "batch": 16,
+      "source": "config/hosts",
+      "archive": "archive/config/hosts",
+      "reason": "长期未更新且无活动引用的历史软件/工具配置",
+      "replacement": {
+        "kind": "note",
+        "text": "已停止维护或迁往他处，仅供历史参考"
+      }
+    },
+    {
+      "id": "batch-16-config-rust",
+      "batch": 16,
+      "source": "config/rust",
+      "archive": "archive/config/rust",
+      "reason": "长期未更新且无活动引用的历史软件/工具配置",
+      "replacement": {
+        "kind": "note",
+        "text": "已停止维护或迁往他处，仅供历史参考"
+      }
+    },
+    {
+      "id": "batch-16-config-software-beet",
+      "batch": 16,
+      "source": "config/software/beet",
+      "archive": "archive/config/software/beet",
+      "reason": "长期未更新且无活动引用的历史软件/工具配置",
+      "replacement": {
+        "kind": "note",
+        "text": "已停止维护或迁往他处，仅供历史参考"
+      }
+    },
+    {
+      "id": "batch-16-config-software-gitea",
+      "batch": 16,
+      "source": "config/software/gitea",
+      "archive": "archive/config/software/gitea",
+      "reason": "长期未更新且无活动引用的历史软件/工具配置",
+      "replacement": {
+        "kind": "note",
+        "text": "已停止维护或迁往他处，仅供历史参考"
+      }
+    },
+    {
+      "id": "batch-16-config-software-helix",
+      "batch": 16,
+      "source": "config/software/helix",
+      "archive": "archive/config/software/helix",
+      "reason": "长期未更新且无活动引用的历史软件/工具配置",
+      "replacement": {
+        "kind": "note",
+        "text": "已停止维护或迁往他处，仅供历史参考"
+      }
+    },
+    {
+      "id": "batch-16-config-software-terminalizer",
+      "batch": 16,
+      "source": "config/software/terminalizer",
+      "archive": "archive/config/software/terminalizer",
+      "reason": "长期未更新且无活动引用的历史软件/工具配置",
+      "replacement": {
+        "kind": "note",
+        "text": "已停止维护或迁往他处，仅供历史参考"
+      }
+    },
+    {
+      "id": "batch-16-config-software-yt-dlp",
+      "batch": 16,
+      "source": "config/software/yt-dlp",
+      "archive": "archive/config/software/yt-dlp",
+      "reason": "长期未更新且无活动引用的历史软件/工具配置",
+      "replacement": {
+        "kind": "note",
+        "text": "已停止维护或迁往他处，仅供历史参考"
+      }
+    },
+    {
+      "id": "batch-16-config-syncthing",
+      "batch": 16,
+      "source": "config/syncthing",
+      "archive": "archive/config/syncthing",
+      "reason": "长期未更新且无活动引用的历史软件/工具配置",
+      "replacement": {
+        "kind": "note",
+        "text": "已停止维护或迁往他处，仅供历史参考"
+      }
+    },
+    {
+      "id": "batch-16-config-trae",
+      "batch": 16,
+      "source": "config/trae",
+      "archive": "archive/config/trae",
+      "reason": "长期未更新且无活动引用的历史软件/工具配置",
+      "replacement": {
+        "kind": "note",
+        "text": "已停止维护或迁往他处，仅供历史参考"
+      }
     }
   ]
 }
