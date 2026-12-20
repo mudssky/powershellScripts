@@ -53,5 +53,6 @@ pre-commit:
       run: nbstripout {staged_files}
       stage_fixed: true
     # 安全扫描仍覆盖 archive；冷归档只退出格式化和 lint，不绕过 secret 检查。
+    # betterleaks 2.x 移除了 git --pre-commit/--staged，改扫 staged diff 全文（含 rename）。
     secrets:
-      run: betterleaks git --pre-commit --staged --redact -v
+      run: git diff --cached --diff-filter=ACMRTXMB -U0 | betterleaks stdin --no-banner --redact --exit-code=1 --log-level warn
