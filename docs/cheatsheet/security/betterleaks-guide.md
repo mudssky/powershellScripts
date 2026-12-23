@@ -40,22 +40,34 @@ make build
 
 ---
 
-## 三、基本用法（5 种扫描模式）
+## 三、基本用法（Betterleaks 2.x）
+
+> **重要变更（2.x）**：Betterleaks 2.x **永不自动加载**当前目录的 `.betterleaks.toml` 和 `.betterleaksignore`，必须按存在性显式传入 `-c .betterleaks.toml` 与 `--ignore-file .betterleaksignore`。
 
 ### 1. 扫描 Git 仓库（最常用）
-```bash
-betterleaks git /path/to/repo -v --git-workers=16
-```
-- `-v`：输出详细信息（发现的每条 finding）
-- `--git-workers=16`：并行 worker 数，按 CPU 核数调
 
-### 2. 扫描本地目录或单个文件
 ```bash
-betterleaks dir /path/to/file/or/dir -v
+# 全量历史扫描
+betterleaks git --redact --no-banner --no-color -c .betterleaks.toml /path/to/repo
+
+# 仅扫描指定提交区间（推荐用于 CI）
+betterleaks git --redact --no-banner --no-color --revision="origin/main..HEAD" -c .betterleaks.toml .
 ```
-适合扫描非 Git 项目、构建产物、配置目录等。
+
+- `--redact`：脱敏输出命中的密钥片段
+- `--revision="A..B"`：只扫描区间提交（省略则扫描全量历史）
+- `-j` / `--jobs`：并行检测 worker 数
+
+### 2. 扫描本地非 Git 目录或构建产物
+
+```bash
+betterleaks fs --redact --no-banner --no-color /path/to/dist
+```
+
+> **注意**：2.x 已移除旧 `dir` 子命令并改名为 `fs`；**不要**对 Git 仓库根目录直接执行 `betterleaks fs .`（`fs` 会递归解压扫描 `.git/objects/`），Git 仓库应使用 `betterleaks git`。
 
 ### 3. 扫描 GitHub 组织 / 用户 / 资源
+
 ```bash
 # 扫整个组织
 betterleaks github https://github.com/betterleaks
@@ -64,24 +76,35 @@ betterleaks github https://github.com/betterleaks
 betterleaks github https://github.com/cooluser123456789 \
   --include issues,prs,actions,releases,gists
 
-# 扫某个具体 PR（只扫评论，不扫描描述）
+# 扫某个具体 PR
 betterleaks github https://github.com/betterleaks/betterleaks/pull/113
 ```
+
 > 扫 GitHub 需要 Token，通常通过环境变量 `GITHUB_TOKEN` 提供。
 
-### 4. 扫描标准输入（pipeline 友好）
-```bash
-cat some_file.txt | betterleaks stdin -v
-```
-适合 CI 中扫单个文件、日志、临时片段。
+### 4. 扫描标准输入 / pre-commit 暂存区
 
-### 5. 退出码
+```bash
+# 普通文本流
+cat some_file.txt | betterleaks stdin --redact --no-banner --no-color
+
+# pre-commit 扫描 Git 暂存区 diff（2.x 移除了 git --pre-commit/--staged）
+git diff --cached --no-color | betterleaks stdin --git-diff --redact --no-banner --no-color -c .betterleaks.toml
 ```
+
+### 5. 校验配置与退出码
+
+```bash
+# 校验 .betterleaks.toml 配置与 CEL 表达式语法
+betterleaks config check -c .betterleaks.toml
+```
+
+```text
 0    - 没有泄漏
 1    - 发现泄漏或出错
-126  - 未知 flag
 ```
-可用 `--exit-code` 自定义。CI 流水线一般直接靠这个非 0 退出码来阻断合并。
+
+CI 流水线直接靠非 0 退出码阻断合并。
 
 ---
 
@@ -171,41 +194,82 @@ cel.bind(r,
 name: secret-scan
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
+env:
+  BETTERLEAKS_VERSION: '2.0.3'
+  BETTERLEAKS_SHA256: '08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac'
+
 jobs:
   betterleaks:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0   # 扫全部历史需要完整 git 历史
-      - name: Run Betterleaks
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install pinned betterleaks
         run: |
-          docker run --rm -v $PWD:/repo ghcr.io/betterleaks/betterleaks:latest \
-            git /repo -v --exit-code=1
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          url="https://github.com/betterleaks/betterleaks/releases/download/v${BETTERLEAKS_VERSION}/betterleaks_${BETTERLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "${tmp}/betterleaks.tar.gz" "$url"
+          echo "${BETTERLEAKS_SHA256}  ${tmp}/betterleaks.tar.gz" | sha256sum -c -
+          tar -xzf "${tmp}/betterleaks.tar.gz" -C "$tmp"
+          install -m 0755 "${tmp}/betterleaks" /usr/local/bin/betterleaks
+          betterleaks version
+      - name: Run Betterleaks
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          cfg_args=()
+          if [[ -f .betterleaks.toml ]]; then
+            betterleaks config check -c .betterleaks.toml
+            cfg_args+=(-c .betterleaks.toml)
+          fi
+          [[ -f .betterleaksignore ]] && cfg_args+=(--ignore-file .betterleaksignore)
+
+          range="$HEAD_SHA"
+          if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ && ! "$BASE_SHA" =~ ^0+$ ]] \
+            && git cat-file -e "${BASE_SHA}^{commit}" 2> /dev/null; then
+            range="${BASE_SHA}..${HEAD_SHA}"
+          fi
+          betterleaks git --redact --no-banner --no-color --revision="$range" "${cfg_args[@]}" .
 ```
-扫到任何有效泄漏即 `exit 1`，PR 会被自动标红、阻断合并。
+
+扫到任何泄漏即非 0 退出，PR 会被自动标红、阻断合并。
 
 ---
 
 ## 六、忽略文件 `.betterleaksignore`
 
-仓库根目录放一个 `.betterleaksignore`，写入要忽略的 **finding 指纹**（每行一个），即可永久豁免已审阅过的误报。指纹会在 `-v` 输出里给出。
+Betterleaks 2.x 的 `.betterleaksignore` 使用 **64 位十六进制 SHA-256 值指纹**（每行一个，理由写在上一行 `#` 注释），**不再**使用 1.x 的 `commit:path:rule:line` 格式，且必须通过 `--ignore-file .betterleaksignore` 显式传入：
+
+```bash
+# 计算已知测试假值的值指纹
+printf '%s' '<synthetic-test-value>' | betterleaks fingerprint
+```
+
+仅可将核实过的测试假值或公开占位符写入 `.betterleaksignore`；真实凭据绝不可入册，应立刻轮换并清理历史。
 
 ---
 
 ## 七、建议的上手路线
 
-1. `brew install betterleaks`（或 docker pull）
-2. 进项目目录 `betterleaks git . -v` 跑一次，先看默认规则能扫出什么
-3. 把误报加入 `.betterleaksignore`，或在 `.betterleaks.toml` 里用 `filter` 表达式批量处理
-4. 给最关心的密钥类型（GitHub PAT、AWS、自家内部 token）加上 `validate` 主动验活
-5. 在 CI 中以 `--exit-code=1` 接入流水线，做合并前阻断
+1. 安装 `betterleaks` 2.x（如 `mise install` 或官方固定版本二进制）
+2. 进项目目录运行 `betterleaks git --redact --no-banner --no-color .`，先看默认规则能扫出什么
+3. 路径级排除写入 `.betterleaks.toml` 顶部的 `prefilter`（写在 `[extend]` 之前），核实后的假值误报按 64-hex 指纹写入 `.betterleaksignore` 或加行内 `betterleaks:allow`
+4. 运行 `betterleaks config check -c .betterleaks.toml` 校验配置
+5. 在本地 hook（`betterleaks stdin --git-diff`）与 CI（`betterleaks git --revision`）中显式传参接入，做合并前阻断
 
 ---
 
 参考来源：
 
-[^1]: [Betterleaks 官方 GitHub 仓库 README](https://github.com/betterleaks/betterleaks)
-[^2]: [Regex is (almost) all you need —— 检测引擎原理博客](https://lookingatcomputer.substack.com/p/regex-is-almost-all-you-need)
-[^3]: [CEL 表达式语言官网](https://cel.dev)
-
+- [Betterleaks 官方 GitHub 仓库 README](https://github.com/betterleaks/betterleaks)
+- [Regex is (almost) all you need —— 检测引擎原理博客](https://lookingatcomputer.substack.com/p/regex-is-almost-all-you-need)
+- [CEL 表达式语言官网](https://cel.dev)

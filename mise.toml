@@ -7,7 +7,7 @@ node = "24"
 pnpm = "12"
 lefthook = "latest"
 rumdl = "latest"
-betterleaks = "latest"
+betterleaks = "2.0.3"
 uv = "latest"
 # 仅在构建或调试 projects/clis/pwshfmt-rs 时按需启用：
 # rust = "stable"

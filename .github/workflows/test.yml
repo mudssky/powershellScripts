@@ -7,10 +7,17 @@ on:
     branches: [ master ]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
-  checks: write
-  pull-requests: write # 如果需要评论 PR
+
+env:
+  HUSKY: '0'
+  BETTERLEAKS_VERSION: '2.0.3'
+  BETTERLEAKS_SHA256: '08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac'
 
 jobs:
   # ==========================================
@@ -19,6 +26,11 @@ jobs:
   pester-test:
     name: Run Pester on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      checks: write
+      pull-requests: write # 如果需要评论 PR
     strategy:
       fail-fast: false
       matrix:
@@ -28,6 +40,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install pinned Pester
         shell: pwsh
@@ -49,7 +62,7 @@ jobs:
 
       # 测试图形化报告
       - name: Publish Test Report
-        uses: dorny/test-reporter@v3
+        uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
         if: ${{ always() && hashFiles('tests/reports/testResults.xml') != '' }}
         with:
           name: Pester Tests (${{ matrix.os }})
@@ -57,24 +70,30 @@ jobs:
           reporter: dotnet-nunit
 
   # ==========================================
-  # Job 2: Node.js Vitest 测试 (新增部分)
+  # Job 2: Node.js Vitest 测试
   # ==========================================
   node-test:
     name: Node Vitest (Ubuntu)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      checks: write
+      pull-requests: write # 如果需要评论 PR
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       # 1. 安装 pnpm
       # 版本统一由 package.json 的 packageManager 决定，避免与 action 输入重复声明。
       - name: Install pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       # 2. 安装 Node 并开启 pnpm 缓存 (这是 Monorepo 速度的关键)
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: 'pnpm'
@@ -94,10 +113,55 @@ jobs:
 
       # 5. 上传 Vitest 报告
       - name: Report Vitest
-        uses: dorny/test-reporter@v3
+        uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
         if: success() || failure()
         with:
           name: Vitest Results
           path: tests/reports/vitest-report.xml
           reporter: java-junit # Vitest 的 JUnit 输出对应 java-junit 解析器
           fail-on-error: false
+
+  # ==========================================
+  # Job 3: Betterleaks 2.x 密钥扫描
+  # ==========================================
+  secret-scan:
+    name: Secret Scan (Betterleaks 2.x)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install pinned betterleaks
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          url="https://github.com/betterleaks/betterleaks/releases/download/v${BETTERLEAKS_VERSION}/betterleaks_${BETTERLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "${tmp}/betterleaks.tar.gz" "$url"
+          echo "${BETTERLEAKS_SHA256}  ${tmp}/betterleaks.tar.gz" | sha256sum -c -
+          tar -xzf "${tmp}/betterleaks.tar.gz" -C "$tmp"
+          install -m 0755 "${tmp}/betterleaks" /usr/local/bin/betterleaks
+          betterleaks version
+
+      - name: Scan commits for secrets
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          cfg_args=()
+          if [[ -f .betterleaks.toml ]]; then
+            betterleaks config check -c .betterleaks.toml
+            cfg_args+=(-c .betterleaks.toml)
+          fi
+          [[ -f .betterleaksignore ]] && cfg_args+=(--ignore-file .betterleaksignore)
+
+          range="$HEAD_SHA"
+          if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ && ! "$BASE_SHA" =~ ^0+$ ]] \
+            && git cat-file -e "${BASE_SHA}^{commit}" 2> /dev/null; then
+            range="${BASE_SHA}..${HEAD_SHA}"
+          fi
+          echo "betterleaks revision: $range"
+          betterleaks git --redact --no-banner --no-color --revision="$range" "${cfg_args[@]}" .
