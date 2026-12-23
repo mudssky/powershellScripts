@@ -1,16 +1,70 @@
-261f6cd9023fde9a8997cb1e393d2d7c8ef32019:archive/ai/coding/claude/.claude/settings.json:generic-api-key:10
-4d56e826b77bdc9fe2f54823a39463c92b3079c3:archive/ai/gateway/litellm/litellm.md:curl-auth-header:129
-f5f22be21d6377cb36979836693227f9fc4cc17e:archive/ai/gateway/litellm/litellm.md:curl-auth-header:112
-12275aae81c270c007ab27ce7d1882d511c5a4be:archive/ai/self-hosted/lobehub/.env.example:generic-api-key:43
-12275aae81c270c007ab27ce7d1882d511c5a4be:archive/ai/self-hosted/lobehub/.env.example:generic-api-key:47
-a916428a6051735cb4e5d35520cb4b6e31892f04:archive/ai/self-hosted/lobehub/searxng-settings.yml:generic-api-key:98
-b93f452b02f762ddf1b7a441df517b011c07c8d2:archive/ai/gateway/litellm/litellm.md:curl-auth-header:92
-61cb7e09f59b3847cb75805ea739a66121c3a270:archive/.trae/documents/在 apps-config.json 中新增 Bun 包管理器并镜像 npm 工具.md:generic-api-key:103
-61cb7e09f59b3847cb75805ea739a66121c3a270:archive/.trae/documents/在 apps-config.json 中新增 Bun 包管理器并镜像 npm 工具.md:generic-api-key:161
-61cb7e09f59b3847cb75805ea739a66121c3a270:archive/.trae/documents/在 apps-config.json 中新增 Bun 包管理器并镜像 npm 工具.md:jwt:146
-a053585ea44ac895a0ca0ef7bc3c2ea3ba222cb4:config/nginx/README.md:curl-auth-header:61
-a053585ea44ac895a0ca0ef7bc3c2ea3ba222cb4:config/nginx/README.md:curl-auth-user:50
-a053585ea44ac895a0ca0ef7bc3c2ea3ba222cb4:config/nginx/README.md:curl-auth-user:51
-3c5be6d685253934414abc7ae345b7ae2abee3c7:config/software/gitea/app.ini:generic-api-key:29
-3c5be6d685253934414abc7ae345b7ae2abee3c7:config/software/gitea/app.ini:generic-api-key:107
-3c5be6d685253934414abc7ae345b7ae2abee3c7:config/software/gitea/app.ini:jwt:76
+# betterleaks 2.x 误报与历史内网旧值忽略清单（每条为 64-hex SHA-256 值指纹，理由写在上一行注释）。
+# 2.x 永不自动加载本文件，须显式传 --ignore-file .betterleaksignore。
+
+# === 1. 测试夹具、文档占位符与示例假值 ===
+# [private-key] 测试夹具/占位符：tests/WslSshAccess.Tests.ps1:26 (ac3f7a0650)
+d25838115c79dbef8cf8d486ac3942b9e4df67ac236d9cfff8e840e20c99c7b7
+# [generic-api-key] 测试夹具/占位符：shell/shared.d/env.local.example.sh:29 (64342cfcfc); shell/shared.d/env.local.sh.example:18 (5ba6122126)
+771979277cf303d08d054a0bcd423b9d3841152630e15d7e6f07ec0751059ed9
+# [curl-auth-header, generic-api-key] 测试夹具/占位符：ai/coding/claude/README.md:212 (4d30b588dd); ai/gateway/.env.example:3 (6656c93e08); ai/gateway/.env.example:3 (b93f452b02) (+7 more)
+8ba3420e96216288cfcebc8c4295779fce4eb73af62dea7a4c1f1abc1129b26f
+# [generic-api-key] 测试夹具/占位符：ai/coding/claude/.claude/settings.json:10 (261f6cd902)
+a8e66c05bce3ad5f8da28383e2de4766d34f4fcbe1ee546985bae99fa269d55f
+# [generic-credential-uri, generic-password] 测试夹具/占位符：.trae/documents/用 Docker Compose 重构 start-container.ps1.md:261 (ed3fff27d1); .trellis/tasks/05-14-pgbackrest-config-docs/prd.md:11 (e63461470c); .trellis/tasks/05-14-pgbackrest-config-docs/prd.md:5 (e63461470c) (+23 more)
+ef797c8118f02dfb649607dd5d3f8c7623048c9c063d532cc95c5ed7a898a64f
+# [generic-api-key] 测试夹具/占位符：ai/self-hosted/lobehub/.env.example:43 (12275aae81)
+b5226799857cd54714dab7bd06ccc60ebd14046aa1eb367027b58e566ceefa9c
+# [generic-api-key] 测试夹具/占位符：ai/self-hosted/lobehub/.env.example:47 (12275aae81)
+493bc7673d0b63949d795ad3e8ff197c151a8235ec3b8697b344b1e45712246d
+# [generic-credential-uri, generic-password] 测试夹具/占位符：ai/gateway/litellm/.env.production.example:7 (cbbe32c16b); ai/gateway/tensorzero/.env.example:10 (cbbe32c16b); ai/gateway/tensorzero/.env.example:11 (cbbe32c16b) (+6 more)
+e2186dbdb1bb4193608605e84f33208765b5693b55edd4f730a719a100eeea6f
+# [generic-credential-uri] 测试夹具/占位符：docs/cheatsheet/rust/ecosystem/orm/SeaORM使用指南.md:209 (bd95701084); docs/cheatsheet/rust/ecosystem/orm/SeaORM使用指南.md:47 (bd95701084)
+d74ff0ee8da3b9806b18c877dbf29bbde50b5bd8e4dad7a3a725000feb82e8f1
+# [generic-password] 测试夹具/占位符：.promptx/resource/domain/golang-expert/knowledge/golang-ecosystem.knowledge.md:538 (f206d0a66b); docs/superpowers/plans/2026-04-14-postgresql-toolkit.md:163 (1c2272b511); docs/superpowers/plans/2026-04-14-postgresql-toolkit.md:703 (1c2272b511) (+8 more)
+2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b
+# [generic-password] 测试夹具/占位符：docs/superpowers/plans/2026-04-14-postgresql-toolkit.md:109 (1c2272b511); tests/PostgresToolkit.Core.Tests.ps1:32 (1c2272b511)
+44e530a2845d37fce709ae7802908b86fbcf3305b75bd46a46c348754e9e08ec
+# [generic-credential-uri, generic-password] 测试夹具/占位符：docs/cheatsheet/database/sql.md:29 (3bb6466599); docs/cheatsheet/linux/docker/docker-bind-localhost.md:195 (90c6224e7c); docs/cheatsheet/linux/docker/docker-bind-localhost.md:207 (90c6224e7c) (+5 more)
+5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8
+# [generic-password] 测试夹具/占位符：tests/BrowserDebugProfile.Tests.ps1:587 (e1fe7daa98)
+10bcc524fde1afb24d1da1129f31b5e5c1738b42246b44674af4e292e71eb594
+# [generic-password] 测试夹具/占位符：ai/skills/dev/database-query/tests/check-sql.test.ts:1206 (d0a59e9f4a); ai/skills/dev/database-query/tests/check-sql.test.ts:216 (ee9ae9f6ec); ai/skills/dev/database-query/tests/check-sql.test.ts:414 (ee9ae9f6ec) (+1 more)
+31160254d1297393d2ad00e1c01851aec834361e02c524b89fe06aff2879ce6a
+# [generic-password] 测试夹具/占位符：config/database/backup/pgBackRest/pgbackrest.env.local.example:25 (e63461470c)
+fd6b4f37eed07ea37318e57867239b6dd6a7560f81e97ab1fdb835c8ec41012c
+# [generic-password] 测试夹具/占位符：config/database/backup/pgBackRest/pgbackrest.env.local.example:27 (e63461470c)
+903ba207b84ac41d9160e985b758ac2fdbfac83e53cf9417c3f585451770f5ee
+# [generic-credential-uri, generic-password] 测试夹具/占位符：ai/gateway/tensorzero/.env.production.example:11 (cbbe32c16b); ai/gateway/tensorzero/.env.production.example:12 (cbbe32c16b)
+ccc0b903bce51fb554262d742d0a282e1f8a87d064f1cf44f8ff5148ca4beb42
+# [generic-password] 测试夹具/占位符：config/dockerfiles/compose/docker-compose.yml:374 (a908977d8c)
+e3f3e9e332f68da7571bffa5fc5ed587e19084ac1f169844b0bcdf62ea7d1974
+# [generic-password] 测试夹具/占位符：config/dockerfiles/compose/docker-compose.yml:262 (6adf1b597d); config/dockerfiles/compose/docker-compose.yml:316 (83b077e4c4); dockerfiles/compose/mongo-repl.compose.yml:35 (f774fe0b00) (+1 more)
+0270e8847421f27122a932ac74d181c9cff2f9611db05d96588b2da9b6b9af12
+# [generic-password] 测试夹具/占位符：config/dockerfiles/compose/docker-compose.yml:96 (3e93f21527)
+c8a260dde8de83917737148f08fcb0a121b7ee84ba5fff3d1562e96dbdb2b38b
+# [curl-auth-header] 测试夹具/占位符：config/nginx/README.md:61 (a053585ea4)
+ea5add57437cbf20af59034d7ed17968dcc56767b41965fcc5b376d45db8b4a3
+# [curl-auth-user] 测试夹具/占位符：config/nginx/README.md:50 (a053585ea4); config/nginx/README.md:51 (a053585ea4)
+66a20b07904d7de4c8c56bf636dfd2ce0a8d03024b47e0bf9eb7b73b383610ae
+# [generic-password] 测试夹具/占位符：ai/self-hosted/lobehub/searxng-settings.yml:742 (a916428a60)
+057ba03d6c44104863dc7361fe4578965d1887360f90a0895882e58a6248fc86
+# [generic-password] 测试夹具/占位符：ai/self-hosted/lobehub/searxng-settings.yml:1505 (a916428a60)
+a942b37ccfaf5a813b1432caa209a43b9d144e47ad0de1549c289c253e556cd5
+# [generic-api-key] 测试夹具/占位符：ai/self-hosted/lobehub/searxng-settings.yml:98 (a916428a60)
+f57e84c5b9c15310f326b474a1a18f98aa1e8ec6a88d903b0167d49bc4688cdd
+# [generic-password] 测试夹具/占位符：ai/gateway/tensorzero/compose.yaml:16 (cbbe32c16b)
+2c3fd9eb3c850340e459a7f030005e78fae4db1e39881d9947dfbc45b5605059
+# [generic-password] 测试夹具/占位符：psutils/tests/config.Tests.ps1:12 (1996fb4657)
+43d6d63b060c2e893fe63263b0b7f6fd04f2c16cb05d4036ebc7e21279243b55
+# [generic-password] 测试夹具/占位符：docs/cheatsheet/python/请求封装最佳实践.md:230 (359d8ac40c)
+8e67dd1355714239acde098b6f1cf906bde45be6db826dc2caca7536e07ae844
+# [generic-credential-uri] 测试夹具/占位符：.promptx/resource/domain/golang-expert/knowledge/golang-ecosystem.knowledge.md:451 (f206d0a66b); .promptx/resource/domain/golang-expert/knowledge/golang-ecosystem.knowledge.md:488 (f206d0a66b)
+84983c60f7daadc1cb8698621f802c0d9f9a3c3c295c810748fb048115c186ec
+
+# === 2. 历史归档内网/本地开发旧值（2026-12-23 负责人确认均为内网旧值，允许忽略） ===
+# [jwt] 历史内网/本地旧值（2026-12-23 负责人确认忽略）：.trae/documents/在 apps-config.json 中新增 Bun 包管理器并镜像 npm 工具.md:146 (61cb7e09f5); config/software/gitea/app.ini:76 (3c5be6d685)
+491d5ab670d219b850755db092ee9f65f362fff090ae4c52bc75dc7d368c57e8
+# [generic-api-key] 历史内网/本地旧值（2026-12-23 负责人确认忽略）：.trae/documents/在 apps-config.json 中新增 Bun 包管理器并镜像 npm 工具.md:103 (61cb7e09f5); config/software/gitea/app.ini:29 (3c5be6d685)
+769f57eec07366c0bd7ce7ab4de302700d68704b1ae3e0d5a22c49b223d2f380
+# [generic-api-key] 历史内网/本地旧值（2026-12-23 负责人确认忽略）：.trae/documents/在 apps-config.json 中新增 Bun 包管理器并镜像 npm 工具.md:161 (61cb7e09f5); config/software/gitea/app.ini:107 (3c5be6d685)
+874bfe5c7d9c421f9dd3ce8e6c3fd225602831b6b87a052849ecfd8e950d8238
