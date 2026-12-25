@@ -213,3 +213,228 @@ def compute_parallel_batches(cfg: Config, db: Catalog, *, parent: str | None = N
         'skipped_completed': skipped_completed,
         'write_boundary': WRITE_BOUNDARY_NOTE,
     }
+
+
+def _compute_milestone_batches(
+    db: Catalog,
+    task_dirs: list[str],
+    *,
+    prior_planned: set[str],
+    include_completed: bool,
+) -> tuple[list[list[dict[str, object]]], list[dict[str, object]], list[str], set[str]]:
+    """计算单个里程碑内的无冲突并行批次，自动承认前置里程碑中已排期的依赖。"""
+    for name in task_dirs:
+        if name not in db.records:
+            raise ValueError(f'路线图引用了不存在的任务：{name}')
+        relations.validate(db.records, name)
+
+    active_scope: list[str] = []
+    skipped_completed: list[str] = []
+    for name in task_dirs:
+        if name in db.archived:
+            skipped_completed.append(name)
+            continue
+        rec = db.records[name]
+        if not include_completed and relations.delivered(rec):
+            skipped_completed.append(name)
+            continue
+        active_scope.append(name)
+
+    scope_set = set(active_scope)
+    blocked: list[dict[str, object]] = []
+    schedulable: set[str] = set()
+
+    for name in active_scope:
+        deps = relations.deps(db.records[name])
+        unmet = [
+            dep for dep in deps
+            if dep not in scope_set
+            and dep not in prior_planned
+            and not (dep in db.records and relations.delivered(db.records[dep]))
+        ]
+        if unmet:
+            blocked.append({'dir': name, 'title': db.records[name]['title'], 'waiting_on': unmet})
+            continue
+        schedulable.add(name)
+
+    changed = True
+    while changed:
+        changed = False
+        for name in list(schedulable):
+            deps = [d for d in relations.deps(db.records[name]) if d in scope_set]
+            blocked_deps = [d for d in deps if d not in schedulable]
+            if blocked_deps:
+                schedulable.remove(name)
+                blocked.append({'dir': name, 'title': db.records[name]['title'], 'waiting_on': blocked_deps})
+                changed = True
+
+    in_degree: dict[str, int] = {name: 0 for name in schedulable}
+    dependents: dict[str, list[str]] = {name: [] for name in schedulable}
+    for name in sorted(schedulable):
+        for dep in relations.deps(db.records[name]):
+            if dep in schedulable:
+                in_degree[name] += 1
+                dependents[dep].append(name)
+
+    batches: list[list[dict[str, object]]] = []
+    remaining = set(schedulable)
+    while remaining:
+        ready = sorted(name for name in remaining if in_degree[name] == 0)
+        if not ready:
+            raise ValueError(f'任务依赖存在循环，无法计算并行批次：{sorted(remaining)}')
+        batches.append([
+            {
+                'dir': name,
+                'title': db.records[name]['title'],
+                'status': db.records[name]['status'],
+                'depends_on': relations.deps(db.records[name]),
+                'checkpoint': db.records[name].get('meta', {}).get('fernflow', {}).get('checkpoint'),
+            }
+            for name in ready
+        ])
+        for name in ready:
+            remaining.remove(name)
+            for nxt in dependents[name]:
+                in_degree[nxt] -= 1
+
+    return batches, sorted(blocked, key=lambda item: str(item['dir'])), skipped_completed, schedulable
+
+
+def compute_roadmap_plan(
+    cfg: Config,
+    db: Catalog,
+    roadmap_id: str,
+    *,
+    milestone_id: str | None = None,
+    include_completed: bool = False,
+) -> dict[str, object]:
+    """按路线图里程碑顺序与 depends_on DAG 规划分批执行序列与验收检查点（gates）。"""
+    from roadmap import load_roadmap
+
+    db.load_history()
+    _, record = load_roadmap(cfg, roadmap_id)
+    all_milestones: list[dict[str, object]] = list(record['milestones'])  # type: ignore[arg-type]
+    if milestone_id is not None:
+        selected = [m for m in all_milestones if m['id'] == milestone_id]
+        if not selected:
+            raise ValueError(f'路线图 {roadmap_id} 中找不到里程碑：{milestone_id}')
+    else:
+        selected = all_milestones
+
+    policy = str(record['checkpoint_policy'])
+    subagent_pref = str(cfg.execution['subagent'])
+    if subagent_pref == 'off':
+        dispatch, fallback = 'inline', None
+    elif subagent_pref == 'required':
+        dispatch, fallback = 'subagent', 'block_and_report'
+    else:
+        dispatch, fallback = 'subagent', 'sequential_inline'
+
+    prior_planned: set[str] = set()
+    # 若只规划指定里程碑，仍把前面里程碑里已交付的任务视为已满足（未交付的前置里程碑任务会正常报 blocked）
+    if milestone_id is not None:
+        for m in all_milestones:
+            if m['id'] == milestone_id:
+                break
+            for tdir in m['tasks']:  # type: ignore[union-attr]
+                if tdir in db.records and relations.delivered(db.records[tdir]):
+                    prior_planned.add(tdir)
+
+    milestone_plans: list[dict[str, object]] = []
+    execution_steps: list[dict[str, object]] = []
+    flat_batches: list[list[dict[str, object]]] = []
+    all_blocked: list[dict[str, object]] = []
+    all_skipped: list[str] = []
+
+    for m in selected:
+        mid = str(m['id'])
+        mtitle = str(m['title'])
+        task_dirs: list[str] = list(m['tasks'])  # type: ignore[arg-type]
+        batches, blocked, skipped, schedulable = _compute_milestone_batches(
+            db,
+            task_dirs,
+            prior_planned=prior_planned,
+            include_completed=include_completed,
+        )
+        prior_planned.update(schedulable)
+        all_blocked.extend(blocked)
+        all_skipped.extend(skipped)
+
+        m_gates: list[dict[str, object]] = []
+        for idx, batch in enumerate(batches, start=1):
+            flat_batches.append(batch)
+            execution_steps.append({
+                'kind': 'batch',
+                'milestone': mid,
+                'batch_index': idx,
+                'tasks': batch,
+            })
+            gate_tasks = [
+                str(item['dir'])
+                for item in batch
+                if item.get('checkpoint') == 'review'
+                or (policy == 'task' and item.get('checkpoint') != 'none')
+            ]
+            if gate_tasks:
+                gate = {
+                    'gate_kind': 'after_task',
+                    'milestone': mid,
+                    'tasks': gate_tasks,
+                    'reason': '任务级验收检查点：请核对交付后再继续下一批',
+                }
+                m_gates.append(gate)
+                execution_steps.append({'kind': 'checkpoint', **gate})
+
+        m_cp = m.get('checkpoint')
+        milestone_triggers_gate = bool(batches) and (
+            m_cp == 'review' or (policy == 'milestone' and m_cp != 'none')
+        )
+        if milestone_triggers_gate:
+            gate = {
+                'gate_kind': 'after_milestone',
+                'milestone': mid,
+                'title': mtitle,
+                'target_version': m.get('target_version'),
+                'acceptance': m.get('acceptance', ''),
+                'reason': f'里程碑 {mtitle} 阶段收口验收',
+            }
+            m_gates.append(gate)
+            execution_steps.append({'kind': 'checkpoint', **gate})
+
+        milestone_plans.append({
+            'id': mid,
+            'title': mtitle,
+            'target_version': m.get('target_version'),
+            'checkpoint': m_cp,
+            'parallel_batches': batches,
+            'gates': m_gates,
+            'blocked': blocked,
+            'skipped_completed': skipped,
+        })
+
+    if policy == 'release' and flat_batches and milestone_id is None:
+        release_gate = {
+            'gate_kind': 'after_release',
+            'roadmap': str(record['id']),
+            'title': str(record['title']),
+            'reason': f'路线图 {record["title"]} 大版本收口全量验收',
+        }
+        execution_steps.append({'kind': 'checkpoint', **release_gate})
+
+    next_stop = next((step for step in execution_steps if step['kind'] == 'checkpoint'), None)
+
+    return {
+        'roadmap': str(record['id']),
+        'title': str(record['title']),
+        'milestone_filter': milestone_id,
+        'checkpoint_policy': policy,
+        'dispatch': dispatch,
+        'fallback': fallback,
+        'milestones': milestone_plans,
+        'parallel_batches': flat_batches,
+        'execution_steps': execution_steps,
+        'next_stop': next_stop,
+        'blocked': sorted(all_blocked, key=lambda item: str(item['dir'])),
+        'skipped_completed': all_skipped,
+        'write_boundary': WRITE_BOUNDARY_NOTE,
+    }

@@ -10,9 +10,66 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
+UPGRADE_BACKUP_DIR_NAME = '.backup'
+UPGRADE_BACKUP_ENTRY_PREFIX = 'fern-flow-'
+UPGRADE_BACKUP_PREFIX = '.fern-flow.backup-'
+RUNTIME_DIR_NAME = '.runtime'
 ARCHIVE_MONTH_RE = re.compile(r'[0-9]{4}-(?:0[1-9]|1[0-2])')
 TASK_DIR_RE = re.compile(r'(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])-(.+)')
 _FENCE_RE = re.compile(r'`{3,}|~{3,}')
+VALID_PROVIDERS = ('github', 'gitlab', 'gitea', 'generic')
+VALID_REF_KINDS = ('issue', 'epic', 'milestone')
+VALID_CHECKPOINTS = ('review', 'none')
+
+
+def validate_external_ref(raw: object, *, label: str = 'external_ref') -> dict[str, object]:
+    """校验并规范化单个外部追踪器引用对象（Issue / Epic / Milestone）。"""
+    if not isinstance(raw, dict):
+        raise ValueError(f'{label} 必须为 JSON 对象')
+    allowed = {'provider', 'kind', 'ref', 'url', 'close_on_merge'}
+    extra = sorted(set(raw) - allowed)
+    if extra:
+        raise ValueError(f'{label} 包含未知字段：{", ".join(extra)}')
+    provider = raw.get('provider')
+    if not isinstance(provider, str) or provider not in VALID_PROVIDERS:
+        raise ValueError(f'{label}.provider 必须为 {", ".join(VALID_PROVIDERS)} 之一')
+    kind = raw.get('kind')
+    if not isinstance(kind, str) or kind not in VALID_REF_KINDS:
+        raise ValueError(f'{label}.kind 必须为 {", ".join(VALID_REF_KINDS)} 之一')
+    ref = raw.get('ref')
+    if not isinstance(ref, str) or not ref.strip():
+        raise ValueError(f'{label}.ref 必须为非空字符串')
+    result: dict[str, object] = {
+        'provider': provider,
+        'kind': kind,
+        'ref': ref.strip(),
+    }
+    url = raw.get('url')
+    if url is not None:
+        if not isinstance(url, str) or not url.strip() or any(ch.isspace() for ch in url.strip()):
+            raise ValueError(f'{label}.url 必须为不含空白的非空字符串')
+        result['url'] = url.strip()
+    close_on_merge = raw.get('close_on_merge')
+    if close_on_merge is not None:
+        if not isinstance(close_on_merge, bool):
+            raise ValueError(f'{label}.close_on_merge 必须为布尔值')
+        result['close_on_merge'] = close_on_merge
+    elif kind == 'issue':
+        result['close_on_merge'] = True
+    return result
+
+
+def format_close_trailer(external_ref: object) -> str | None:
+    """根据外部引用生成 Git/PR 原生关单或关联标记（Closes/Refs）。"""
+    if not isinstance(external_ref, dict):
+        return None
+    ref = external_ref.get('ref')
+    kind = external_ref.get('kind')
+    if not isinstance(ref, str) or not ref.strip():
+        return None
+    if kind == 'issue' and external_ref.get('close_on_merge', True) is not False:
+        return f'Closes {ref.strip()}'
+    return f'Refs {ref.strip()}'
 
 
 def is_link(info: os.stat_result) -> bool:
@@ -97,22 +154,64 @@ def _validated(record: dict) -> dict:
     meta = data.get('meta', {})
     if not isinstance(meta, dict) or not isinstance(meta.get('fernflow', {}), dict):
         raise ValueError('meta 和 meta.fernflow 必须为对象')
-    _references(meta.get('fernflow', {}).get('depends_on', []), 'meta.fernflow.depends_on')
+    ff_meta = meta.get('fernflow', {})
+    _references(ff_meta.get('depends_on', []), 'meta.fernflow.depends_on')
+    if 'repos' in ff_meta:
+        raw_repos = ff_meta['repos']
+        if not isinstance(raw_repos, list):
+            raise ValueError('meta.fernflow.repos 必须是仓库对象数组')
+        from repos import dedupe_repos
+        ff_meta['repos'] = dedupe_repos(raw_repos)
+    for key in ('roadmap', 'milestone'):
+        val = ff_meta.get(key)
+        if val is not None:
+            check_name(val)
+    cp = ff_meta.get('checkpoint')
+    if cp is not None and cp not in VALID_CHECKPOINTS:
+        raise ValueError(f'meta.fernflow.checkpoint 必须为 {", ".join(VALID_CHECKPOINTS)} 或 null')
+    ext_ref = ff_meta.get('external_ref')
+    if ext_ref is not None:
+        ff_meta['external_ref'] = validate_external_ref(ext_ref, label='meta.fernflow.external_ref')
     return data
 
 
+def validate_record(record: dict) -> dict:
+    """校验并返回规范化后的单条任务记录（供迁移导入等模块复用协议检查）。"""
+    return _validated(record)
+
+
 def new_task(title: str, slug: str, description: str, *, parent: str | None = None,
-             priority: str = 'P2', creator: str = 'fernflow') -> dict:
+             priority: str = 'P2', creator: str = 'fernflow',
+             scope: str | None = None,
+             repos: list[dict[str, str | None]] | None = None,
+             external_ref: dict[str, object] | None = None,
+             roadmap: str | None = None,
+             milestone: str | None = None,
+             checkpoint: str | None = None) -> dict:
     """按 Trellis 字段协议创建内存中的规划任务，不读取 Git 或写入文件。"""
     creator = _text(creator, 'creator').strip()
+    meta: dict[str, object] = {}
+    ff: dict[str, object] = {}
+    if repos:
+        ff['repos'] = repos
+    if external_ref is not None:
+        ff['external_ref'] = external_ref
+    if roadmap is not None:
+        ff['roadmap'] = roadmap
+    if milestone is not None:
+        ff['milestone'] = milestone
+    if checkpoint is not None:
+        ff['checkpoint'] = checkpoint
+    if ff:
+        meta['fernflow'] = ff
     return _validated({
         'id': slug, 'name': slug, 'title': _text(title, 'title').strip(),
         'description': _text(description, 'description').strip(), 'status': 'planning',
-        'dev_type': None, 'scope': None, 'package': None, 'priority': priority,
+        'dev_type': None, 'scope': scope, 'package': None, 'priority': priority,
         'creator': creator, 'assignee': creator, 'createdAt': date.today().isoformat(),
         'completedAt': None, 'branch': None, 'base_branch': None, 'worktree_path': None,
         'commit': None, 'pr_url': None, 'subtasks': [], 'children': [], 'parent': parent,
-        'relatedFiles': [], 'notes': '', 'meta': {},
+        'relatedFiles': [], 'notes': '', 'meta': meta,
     })
 
 

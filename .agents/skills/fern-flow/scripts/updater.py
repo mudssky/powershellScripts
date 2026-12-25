@@ -15,6 +15,7 @@ from http.client import HTTPException
 from pathlib import Path
 from urllib.request import HTTPRedirectHandler, build_opener
 
+from config import resolve
 from distribution import inspect_install, install, parse_version, recover, replace_from_tarball
 from storage import atomic_replace, load_strict_json
 
@@ -119,13 +120,18 @@ def _warn(message: str) -> None:
     print(f'FernFlow: {message}', file=sys.stderr)
 
 
-def _automatic(target: Path, state: Path, current: str, latest: str) -> None:
+def _automatic(target: Path, state: Path, current: str, latest: str, args: argparse.Namespace) -> None:
     with _lock(state / 'install.lock'):
         if not (state / 'auto').is_file() or inspect_install(target) != current:
             return
+        # 借用别处安装的脚本管理任务时，不把该副本备份到另一个项目。
+        cfg = resolve(Path.cwd(), project=args.project, root=args.root, trellis=args.trellis, write=True)
+        if cfg.project != target.parents[2]:
+            _warn('任务与安装不在同一项目，跳过自动更新，请在安装项目手动更新')
+            return
         data = _download(_metadata(latest))
         recover(target)
-        backup = replace_from_tarball(target, data, latest)
+        backup = replace_from_tarball(target, data, latest, root=args.root, trellis=args.trellis)
         _warn(f'已更新到 {latest}，下次调用生效。旧版备份：{backup}')
 
 
@@ -157,7 +163,7 @@ def run_managed(target: Path, args: argparse.Namespace, run) -> int:
             return run(args)
     if result == 0:
         try:
-            _automatic(target, state, current, latest)
+            _automatic(target, state, current, latest, args)
         except _ERRORS as exc:
             _warn(f'更新未完成：{exc}')
     return result
@@ -178,7 +184,8 @@ def _command(args: argparse.Namespace) -> dict:
             pkg = load_strict_json((_SOURCE.parents[1] / 'package.json').read_text(encoding='utf-8'))
             if not isinstance(pkg, dict) or pkg.get('name') != 'fern-flow':
                 raise ValueError('请使用 npm 包安装')
-            backup = install(target, _SOURCE, pkg.get('version'), adopt=args.adopt)
+            backup = install(target, _SOURCE, pkg.get('version'), adopt=args.adopt,
+                             root=args.root, trellis=args.trellis)
             if backup:
                 result['backup'] = str(backup)
             return dict(result, version=inspect_install(target))
@@ -199,7 +206,8 @@ def _command(args: argparse.Namespace) -> dict:
         status = 'legacy' if current == 'legacy' else _status(current, latest)
         if args.command == 'check' or current == latest or (not selected and status == 'ahead'):
             return dict(result, current=current, latest=latest, status=status)
-        backup = replace_from_tarball(target, _download(meta), latest, allow_legacy=current == 'legacy')
+        backup = replace_from_tarball(target, _download(meta), latest, allow_legacy=current == 'legacy',
+                                      root=args.root, trellis=args.trellis)
         if backup:
             result['backup'] = str(backup)
         if status == 'ahead' and selected:
@@ -215,6 +223,9 @@ def main() -> int:
     for name in ('install', 'check', 'update', 'auto-update'):
         command = commands.add_parser(name, allow_abbrev=False)
         command.add_argument('--project', type=Path, default=Path.cwd())
+        if name in ('install', 'update'):
+            command.add_argument('--root', help='本次使用的数据根，相对于项目')
+            command.add_argument('--trellis', choices=('ask', 'reuse', 'spec-only', 'ignore'))
         if name == 'install':
             command.add_argument('--adopt', action='store_true')
         elif name == 'update':

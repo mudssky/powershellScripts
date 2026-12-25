@@ -5,7 +5,14 @@ import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from storage import is_link, load_strict_json
+from repos import is_remote_url, validate_repo_relpath, validate_scope_name
+from storage import (
+    RUNTIME_DIR_NAME,
+    UPGRADE_BACKUP_DIR_NAME,
+    UPGRADE_BACKUP_PREFIX,
+    is_link,
+    load_strict_json,
+)
 
 
 TRELLIS_CONFIG = ".trellis/fernflow.json"
@@ -26,6 +33,28 @@ _REVIEW_MODES = ("off", "self", "independent")
 _HOOK_STAGES = ("brainstorm", "implement", "review", "finish")
 _EXECUTION_DEFAULTS = {"subagent": "prefer"}
 _REVIEW_DEFAULTS = {"mode": "off", "minChangedFiles": None, "paths": []}
+_WORKSPACE_DEFAULTS = {"requireScope": False, "sharedSpec": [], "scopes": {}}
+_PUSH_MODES = ("off", "feature-only", "all")
+_PUSH_DEFAULTS = {
+    "mode": "feature-only",
+    "protectedBranches": ["main", "master"],
+    "remote": "origin",
+    "setUpstream": True,
+}
+_TELEMETRY_DEFAULTS = {
+    "enabled": True,
+    "retentionDays": 0,
+}
+_FEEDBACK_MODES = ("off", "on-friction", "always")
+_FEEDBACK_DEFAULTS = {
+    "mode": "off",
+}
+_SPEC_CONFIG_DEFAULTS = {
+    "maxLines": 400,
+    "maxBytes": 20480,
+    "staleDays": 180,
+    "maxPerDir": 20,
+}
 _VERIFY_CI_DEFAULTS = {
     "mode": "off",
     "provider": "auto",
@@ -36,6 +65,10 @@ _VERIFY_CI_DEFAULTS = {
     "onFailure": "report",
     "maxFixRounds": 2,
 }
+
+
+class TrellisChoiceRequired(ValueError):
+    """项目尚未决定复用 Trellis 还是使用独立数据目录。"""
 
 
 @dataclass
@@ -54,6 +87,11 @@ class Config:
     execution: dict[str, object]
     review: dict[str, object]
     stage_hooks: dict[str, list[dict[str, object]]]
+    workspace: dict[str, object]
+    push: dict[str, object]
+    telemetry: dict[str, object]
+    feedback: dict[str, object]
+    spec_config: dict[str, int]
     sources: dict[str, str]
     warnings: list[str]
 
@@ -61,6 +99,7 @@ class Config:
         """返回可直接序列化为 JSON 的配置快照。"""
         result = asdict(self)
         result["stageHooks"] = result.pop("stage_hooks")
+        result["specConfig"] = result.pop("spec_config")
         for key, enabled in result.pop("commits").items():
             result[key] = {"commit": enabled}
         for mode, policy in result.pop("update_spec").items():
@@ -82,6 +121,18 @@ def _has_trellis(project: Path) -> bool:
             or (base / ".version").is_file() or (project / TRELLIS_CONFIG).is_file())
 
 
+def _has_fernflow(project: Path) -> bool:
+    root = project / ".fernflow"
+    if not root.exists():
+        return False
+    # 安装器单独创建的忽略文件、升级备份目录/旧备份和运行期遥测目录不代表子仓另有任务库。保留空目录的旧标记语义。
+    if is_link(root.lstat()) or not (root / ".gitignore").is_file():
+        return True
+    return any(p.name not in (".gitignore", RUNTIME_DIR_NAME, UPGRADE_BACKUP_DIR_NAME)
+               and not p.name.startswith(UPGRADE_BACKUP_PREFIX)
+               for p in root.iterdir())
+
+
 def _discover(cwd: Path) -> Path:
     home = Path.home().resolve()
     git_root = None
@@ -92,10 +143,13 @@ def _discover(cwd: Path) -> Path:
         if git_root is None and (directory / ".git").exists():
             git_root = directory
         # 子仓的 Git 边界不一定是父仓统一管理任务的边界。
-        if ((directory / ".fernflow").exists() or _has_trellis(directory)
+        if (_has_fernflow(directory) or _has_trellis(directory)
                 or any((directory / key).exists() for key in (*_LOCAL, *_SHARED))):
             if found is not None:
-                raise ValueError(f"发现多个项目 {found}、{directory}，请用 --project 指定")
+                raise ValueError(
+                    f"发现多个项目：最近子仓 {found}、上层工作区 {directory}，"
+                    f"请用 --project {found}（或 --project {directory}）指定，或设置 FERNFLOW_PROJECT"
+                )
             found = directory
     if cwd == home:
         raise ValueError("不能将用户主目录作为项目，请用 --project 指定")
@@ -190,6 +244,32 @@ def _parse_stage_hook(stage: str, raw: object, source: str) -> dict[str, object]
     return entry
 
 
+def _parse_workspace_scope(name: str, raw: object, source: str) -> dict[str, list[str]]:
+    validate_scope_name(name, field=f"{source} 的 workspace.scopes 名称")
+    allowed = {"spec", "repos"}
+    if not isinstance(raw, dict) or raw.keys() - allowed:
+        raise ValueError(f"{source} 的 workspace.scopes.{name} 必须是仅支持 {', '.join(sorted(allowed))} 的 JSON 对象")
+    parsed: dict[str, list[str]] = {"spec": [], "repos": []}
+    for key in ("spec", "repos"):
+        if key not in raw:
+            continue
+        items = raw[key]
+        if not isinstance(items, list) or any(not isinstance(item, str) or not item.strip() for item in items):
+            raise ValueError(f"{source} 的 workspace.scopes.{name}.{key} 必须是非空字符串数组")
+        if key == "spec":
+            parsed[key] = [validate_repo_relpath(item, allow_dot=False) for item in items]
+        else:
+            norm_repos = []
+            for item in items:
+                val = item.strip()
+                if is_remote_url(val):
+                    norm_repos.append(val)
+                else:
+                    norm_repos.append(validate_repo_relpath(val, allow_dot=True))
+            parsed[key] = norm_repos
+    return parsed
+
+
 def _read(path: Path, warnings: list[str]) -> dict[str, object]:
     try:
         data = load_strict_json(path.read_text(encoding="utf-8-sig"))
@@ -201,7 +281,8 @@ def _read(path: Path, warnings: list[str]) -> dict[str, object]:
         raise ValueError(f"不支持的配置版本：{path}")
     paths = data.get("paths", {})
     known_top = {"version", "root", "language", "trellis", "paths", "verify",
-                 "execution", "review", "stageHooks", *COMMIT_GROUPS}
+                 "execution", "review", "stageHooks", "workspace", "push",
+                 "telemetry", "feedback", "spec", *COMMIT_GROUPS}
     unknown = data.keys() - known_top
     unknown.update(f"paths.{key}" for key in paths.keys() - {"tasks", "spec"})
     if unknown:
@@ -256,23 +337,75 @@ def _read(path: Path, warnings: list[str]) -> dict[str, object]:
             if not isinstance(stage_items, list):
                 raise ValueError(f"{path} 的 stageHooks.{stage_name} 必须是数组")
             values[f"stageHooks.{stage_name}"] = stage_items
+    if "workspace" in data:
+        ws = data["workspace"]
+        allowed_ws = set(_WORKSPACE_DEFAULTS)
+        if not isinstance(ws, dict) or ws.keys() - allowed_ws:
+            raise ValueError(f"{path} 的 workspace 必须是仅支持 {', '.join(sorted(allowed_ws))} 的 JSON 对象")
+        if "requireScope" in ws:
+            values["workspace.requireScope"] = ws["requireScope"]
+        if "sharedSpec" in ws:
+            values["workspace.sharedSpec"] = ws["sharedSpec"]
+        if "scopes" in ws:
+            scopes = ws["scopes"]
+            if not isinstance(scopes, dict):
+                raise ValueError(f"{path} 的 workspace.scopes 必须是 JSON 对象")
+            for scope_name, scope_spec in scopes.items():
+                values[f"workspace.scopes.{scope_name}"] = scope_spec
+    if "push" in data:
+        push = data["push"]
+        allowed_push = set(_PUSH_DEFAULTS)
+        if not isinstance(push, dict) or push.keys() - allowed_push:
+            raise ValueError(f"{path} 的 push 必须是仅支持 {', '.join(sorted(allowed_push))} 的 JSON 对象")
+        for push_key, push_val in push.items():
+            values[f"push.{push_key}"] = push_val
+    if "telemetry" in data:
+        telemetry = data["telemetry"]
+        allowed_tel = set(_TELEMETRY_DEFAULTS)
+        if not isinstance(telemetry, dict) or telemetry.keys() - allowed_tel:
+            raise ValueError(f"{path} 的 telemetry 必须是仅支持 {', '.join(sorted(allowed_tel))} 的 JSON 对象")
+        for tel_key, tel_val in telemetry.items():
+            values[f"telemetry.{tel_key}"] = tel_val
+    if "feedback" in data:
+        fb = data["feedback"]
+        allowed_fb = set(_FEEDBACK_DEFAULTS)
+        if not isinstance(fb, dict) or fb.keys() - allowed_fb:
+            raise ValueError(f"{path} 的 feedback 必须是仅支持 {', '.join(sorted(allowed_fb))} 的 JSON 对象")
+        for fb_key, fb_val in fb.items():
+            values[f"feedback.{fb_key}"] = fb_val
+    if "spec" in data:
+        spec_cfg = data["spec"]
+        allowed_spec = set(_SPEC_CONFIG_DEFAULTS)
+        if not isinstance(spec_cfg, dict) or spec_cfg.keys() - allowed_spec:
+            raise ValueError(f"{path} 的 spec 必须是仅支持 {', '.join(sorted(allowed_spec))} 的 JSON 对象")
+        for spec_key, spec_val in spec_cfg.items():
+            values[f"spec.{spec_key}"] = spec_val
     return values
 
 
 def resolve(cwd: Path, *, project: Path | None = None, root: str | None = None,
             trellis: str | None = None, write: bool = False) -> Config:
     """从 cwd 或指定项目解析配置。write 只检查写入前置条件，绝不落盘。"""
-    explicit = project is not None
+    env_project = os.environ.get("FERNFLOW_PROJECT", "").strip()
+    if project is not None:
+        target_project: Path | None = project
+        project_source = "--project"
+    elif env_project:
+        target_project = Path(env_project)
+        project_source = "FERNFLOW_PROJECT"
+    else:
+        target_project = None
+        project_source = "discovery"
     try:
-        base = (cwd / project if project is not None else cwd).resolve(strict=True)
+        base = (cwd / target_project if target_project is not None else cwd).resolve(strict=True)
     except RuntimeError as exc:
         raise ValueError("项目路径存在符号链接循环") from exc
     if not base.is_dir():
         raise NotADirectoryError(str(base))
-    project = base if explicit else _discover(base)
+    project = base if target_project is not None else _discover(base)
     warnings: list[str] = []
     values = {"trellis": "ask", "language": "auto"}
-    sources = {"project": "--project" if explicit else "discovery",
+    sources = {"project": project_source,
                "trellis": "default", "language": "default"}
 
     commits = dict.fromkeys(COMMIT_GROUPS, True)
@@ -285,6 +418,12 @@ def resolve(cwd: Path, *, project: Path | None = None, root: str | None = None,
     review_cfg: dict[str, object] = {k: (list(v) if isinstance(v, list) else v)
                                      for k, v in _REVIEW_DEFAULTS.items()}
     stage_hooks: dict[str, list[dict[str, object]]] = {stage: [] for stage in _HOOK_STAGES}
+    workspace_cfg: dict[str, object] = {"requireScope": False, "sharedSpec": [], "scopes": {}}
+    push_cfg: dict[str, object] = {k: (list(v) if isinstance(v, list) else v)
+                                   for k, v in _PUSH_DEFAULTS.items()}
+    telemetry_cfg: dict[str, object] = dict(_TELEMETRY_DEFAULTS)
+    feedback_cfg: dict[str, object] = dict(_FEEDBACK_DEFAULTS)
+    spec_cfg: dict[str, int] = dict(_SPEC_CONFIG_DEFAULTS)
     sources.update({f"{group}.commit": "default" for group in commits})
     sources.update({f"{mode}.updateSpec": "default" for mode in update_spec})
     sources["verify.gate"] = "default"
@@ -292,6 +431,12 @@ def resolve(cwd: Path, *, project: Path | None = None, root: str | None = None,
     sources.update({f"execution.{key}": "default" for key in execution_cfg})
     sources.update({f"review.{key}": "default" for key in review_cfg})
     sources.update({f"stageHooks.{stage}": "default" for stage in _HOOK_STAGES})
+    sources["workspace.requireScope"] = "default"
+    sources["workspace.sharedSpec"] = "default"
+    sources.update({f"push.{key}": "default" for key in push_cfg})
+    sources.update({f"telemetry.{key}": "default" for key in telemetry_cfg})
+    sources.update({f"feedback.{key}": "default" for key in feedback_cfg})
+    sources.update({f"spec.{key}": "default" for key in spec_cfg})
 
     def apply(fields: dict, source: str) -> None:
         nonlocal verify_gate
@@ -356,6 +501,55 @@ def resolve(cwd: Path, *, project: Path | None = None, root: str | None = None,
             elif key.startswith("stageHooks."):
                 stage_name = key.removeprefix("stageHooks.")
                 stage_hooks[stage_name] = [_parse_stage_hook(stage_name, item, source) for item in value]
+            elif key == "workspace.requireScope":
+                if not isinstance(value, bool):
+                    raise ValueError(f"{source} 的 workspace.requireScope 必须是布尔值")
+                workspace_cfg["requireScope"] = value
+            elif key == "workspace.sharedSpec":
+                if not isinstance(value, list) or any(not isinstance(p, str) or not p.strip() for p in value):
+                    raise ValueError(f"{source} 的 workspace.sharedSpec 必须是非空字符串数组")
+                workspace_cfg["sharedSpec"] = [validate_repo_relpath(p, allow_dot=False) for p in value]
+            elif key.startswith("workspace.scopes."):
+                scope_name = key.removeprefix("workspace.scopes.")
+                workspace_cfg["scopes"][scope_name] = _parse_workspace_scope(scope_name, value, source)  # type: ignore[index]
+            elif key.startswith("push."):
+                push_key = key.removeprefix("push.")
+                if push_key == "mode" and value not in _PUSH_MODES:
+                    raise ValueError(f"{source} 的 {key} 必须是 {', '.join(_PUSH_MODES)} 之一")
+                elif push_key == "protectedBranches":
+                    if (not isinstance(value, list)
+                            or any(not isinstance(b, str) or not b.strip() for b in value)):
+                        raise ValueError(f"{source} 的 {key} 必须是非空字符串数组")
+                    value = [b.strip() for b in value]
+                elif push_key == "remote":
+                    if (not isinstance(value, str) or not value.strip()
+                            or any(ch.isspace() for ch in value.strip())
+                            or value.strip().startswith("-")):
+                        raise ValueError(f"{source} 的 {key} 必须是有效的远端名称")
+                    value = value.strip()
+                elif push_key == "setUpstream":
+                    if not isinstance(value, bool):
+                        raise ValueError(f"{source} 的 {key} 必须是布尔值")
+                push_cfg[push_key] = value
+            elif key.startswith("telemetry."):
+                tel_key = key.removeprefix("telemetry.")
+                if tel_key == "enabled":
+                    if not isinstance(value, bool):
+                        raise ValueError(f"{source} 的 {key} 必须是布尔值")
+                elif tel_key == "retentionDays":
+                    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                        raise ValueError(f"{source} 的 {key} 必须是非负整数")
+                telemetry_cfg[tel_key] = value
+            elif key.startswith("feedback."):
+                fb_key = key.removeprefix("feedback.")
+                if fb_key == "mode" and (not isinstance(value, str) or value not in _FEEDBACK_MODES):
+                    raise ValueError(f"{source} 的 {key} 必须是 {', '.join(_FEEDBACK_MODES)} 之一")
+                feedback_cfg[fb_key] = value
+            elif key.startswith("spec."):
+                spec_key = key.removeprefix("spec.")
+                if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                    raise ValueError(f"{source} 的 {key} 必须是正整数")
+                spec_cfg[spec_key] = value
             else:
                 if not isinstance(value, str) or not value.strip():
                     raise ValueError(f"{source} 的 {key} 必须是非空字符串")
@@ -382,6 +576,8 @@ def resolve(cwd: Path, *, project: Path | None = None, root: str | None = None,
             apply({key: os.environ[env]}, env)
         if arg is not None:
             apply({key: arg}, f"--{key}")
+    if "FERNFLOW_FEEDBACK" in os.environ:
+        apply({"feedback.mode": os.environ["FERNFLOW_FEEDBACK"].strip()}, "FERNFLOW_FEEDBACK")
 
     policy = values["trellis"]
     existing = _has_trellis(project)
@@ -392,7 +588,7 @@ def resolve(cwd: Path, *, project: Path | None = None, root: str | None = None,
     if (dual and not chosen) or (existing and policy == "ask" and "root" not in values):
         message = "发现已有 .trellis，请先通过 --trellis 选择接入策略或用 --root 指定数据目录"
         if write:
-            raise ValueError(message)
+            raise TrellisChoiceRequired(message)
         warnings.append(message)
     if "root" not in values:
         if existing and policy == "reuse":
@@ -433,4 +629,22 @@ def resolve(cwd: Path, *, project: Path | None = None, root: str | None = None,
     }
     return Config(project, dirs["root"], tasks, spec, policy, values["language"],
                   commits, update_spec, verify_cfg, execution_cfg, review_cfg,
-                  stage_hooks, sources, warnings)
+                  stage_hooks, workspace_cfg, push_cfg, telemetry_cfg, feedback_cfg,
+                  spec_cfg, sources, warnings)
+
+
+def feedback_hint(cfg: Config) -> str | None:
+    """按生效 feedback.mode 返回收尾阶段给 Agent 的轻量反馈提示；关闭时返回 None。"""
+    mode = str(cfg.feedback.get("mode", "off"))
+    if mode == "on-friction":
+        return (
+            "若本次任务中遇到 FernFlow 命令报错、文档不清或流程摩擦，请用 "
+            "task feedback add --category cli|doc|workflow|bug|idea --summary \"<简述>\" 记录；"
+            "一路顺畅请跳过，勿写进业务 PRD。"
+        )
+    if mode == "always":
+        return (
+            "请用 task feedback add --category cli|doc|workflow|bug|idea --summary \"<简述>\" "
+            "简短记录本次使用 FernFlow 的体验或改进建议，勿写进业务 PRD。"
+        )
+    return None

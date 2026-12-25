@@ -35,6 +35,8 @@ def _check_document(path: Path, *, optional: bool = False) -> None:
         raise ValueError(f'{path}:1：需求文档为空')
 
     fence = ''
+    unchecked: list[tuple[int, str]] = []
+    placeholders: list[int] = []
     for number, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         fence, fenced = storage.step_fence(line, fence)
@@ -42,9 +44,27 @@ def _check_document(path: Path, *, optional: bool = False) -> None:
             continue
         item = _ITEM.match(line)
         if item and item[1].lower() != 'x':
-            raise ValueError(f'{path}:{number}：存在未完成的清单项')
+            unchecked.append((number, line[:80]))
+            continue
         if _PLACEHOLDER.match(line):
-            raise ValueError(f'{path}:{number}：存在 TBD 占位内容')
+            placeholders.append(number)
+    if unchecked:
+        first_num, first_text = unchecked[0]
+        if len(unchecked) == 1:
+            raise ValueError(f'{path}:{first_num}：存在未完成的清单项（{first_text}）')
+        shown = ', '.join(str(num) for num, _ in unchecked[:5])
+        suffix = '…' if len(unchecked) > 5 else ''
+        raise ValueError(
+            f'{path}:{first_num}：存在 {len(unchecked)} 项未完成的清单项'
+            f'（行号：{shown}{suffix}；首项：{first_text}）'
+        )
+    if placeholders:
+        first_num = placeholders[0]
+        if len(placeholders) == 1:
+            raise ValueError(f'{path}:{first_num}：存在 TBD 占位内容')
+        shown = ', '.join(str(num) for num in placeholders[:5])
+        suffix = '…' if len(placeholders) > 5 else ''
+        raise ValueError(f'{path}:{first_num}：存在 {len(placeholders)} 处 TBD 占位内容（行号：{shown}{suffix}）')
 
 
 def check_complete(folder: Path) -> None:

@@ -9,7 +9,7 @@ from archive import check_complete
 from catalog import Catalog
 from config import Config
 from relations import delivered, ready
-from storage import is_link
+from storage import format_close_trailer, is_link
 from trellis_guard import guard
 
 
@@ -129,6 +129,17 @@ def commit(cfg: Config, args) -> dict:
     enabled = cfg.commits[args.kind] if args.override is None else args.override
     source = cfg.sources[f'{args.kind}.commit'] if args.override is None else 'override'
     result = {'kind': args.kind, 'source': source, 'paths': []}
+    if args.kind != 'archive' and len(args.task) == 1:
+        try:
+            _db = Catalog(cfg.tasks)
+            _tname = _db.select(args.task[0])
+            _trailer = format_close_trailer(
+                _db.records[_tname].get('meta', {}).get('fernflow', {}).get('external_ref')
+            )
+            if _trailer:
+                result['suggested_trailers'] = [_trailer]
+        except ValueError:
+            pass
     if not enabled:
         return dict(result, status='disabled')
     if not args.message.strip():

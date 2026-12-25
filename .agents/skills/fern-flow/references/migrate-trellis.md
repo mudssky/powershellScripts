@@ -20,3 +20,27 @@
 ## 恢复原 Trellis
 
 仅适用于 `archive` 模式产生的备份。先运行 `task migrate restore`（多个备份时加 `--backup <ID>`）预览；确认 `conflicts` 为空并获用户确认后执行 `task migrate restore --apply`。若迁移后混合配置被再次手工修改或原路径已出现同名新文件，脚本会拒绝覆盖并列出冲突路径。
+
+## 多父仓历史任务合并导入（`task migrate import`）
+
+当需要将多个历史分散的 Trellis 或 FernFlow 父仓任务汇聚到统一多仓工作区时，使用 `task migrate import`（源目录严格只读、默认仅预演不写盘）：
+
+```bash
+# 1. 只读预演（支持多个 --from <path>[=<scope>]、可选 --repo-map 与 --skip-dir）
+task migrate import \
+  --from hubs/domain-a-trellis=domain-a \
+  --from hubs/domain-b-trellis=domain-b \
+  --repo-map repo-map.json
+
+# 2. 确认预演报告无冲突（或显式传入 --on-collision skip）后落盘
+task migrate import \
+  --from hubs/domain-a-trellis=domain-a \
+  --from hubs/domain-b-trellis=domain-b \
+  --on-collision skip \
+  --apply
+```
+
+- **默认安全护栏**：拒绝跟随任何符号链接；绝不修改源目录；目标已存在同名任务（含跨活跃/归档区）自动跳过不覆盖；同批次跨源碰撞默认 `abort` 阻断落盘。
+- **无损规范化**：自动跳过模板空壳（默认 `00-bootstrap-guidelines`）、`archive/` 下散落的非月份条目与缺失 `task.json` 的空目录；旧状态与畸形 `subtasks` 自动修复并在 `meta` 中留底；原非空 `scope` 转存至 `meta.legacy_trellis_scope` 并记录 `meta.migrated_from`；未声明 `meta.fernflow.repos` 时按 `package → pr_url → 旧 scope` 结合工作区子仓扫描与 `--repo-map` 自动推导并脱敏远端 URL。
+- **落盘校验**：`--apply` 完成后自动全量加载（含 `archive/`）并执行 `Catalog.verify`，在 JSON 报告中返回 `validation` 结果。
+
